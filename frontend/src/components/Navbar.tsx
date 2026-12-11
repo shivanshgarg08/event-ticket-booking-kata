@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { getEventCities } from "../lib/api";
+import { StagePassLogo } from "./StagePassLogo";
 
 const CITY_OPTIONS = [
   { label: "All Cities", value: "" },
@@ -328,14 +329,9 @@ export function Navbar() {
         <div className="flex items-center gap-6">
           <Link
             to="/"
-            className="flex items-center gap-2.5 text-ink-primary no-underline"
+            className="flex items-center no-underline"
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-xs font-extrabold tracking-tight text-white shadow-sm">
-              SP
-            </span>
-            <span className="text-base font-bold tracking-wider uppercase">
-              StagePass
-            </span>
+            <StagePassLogo />
           </Link>
 
           <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
