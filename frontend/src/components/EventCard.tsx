@@ -60,7 +60,7 @@ export function EventCard({ event, variant }: EventCardProps) {
   return (
     <Link
       to={`/events/${event.id}`}
-      className="group flex h-full flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface-2 no-underline"
+      className="group flex h-full flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 transition-all duration-300 ease-out hover:-translate-y-1.5 hover:border-rose-500/40 hover:bg-surface-2 hover:shadow-[0_14px_36px_-12px_rgba(244,63,94,0.22)] active:scale-[0.99] no-underline"
     >
       <div
         className={`relative w-full overflow-hidden bg-gradient-to-br ${gradient} ${
@@ -73,13 +73,13 @@ export function EventCard({ event, variant }: EventCardProps) {
             alt={event.name}
             loading="lazy"
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         )}
 
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/25"
+          className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/25 transition-opacity duration-300 group-hover:opacity-95"
         />
 
         <div className="relative z-10 flex h-full flex-col justify-between p-3">
@@ -131,6 +131,15 @@ export function EventCard({ event, variant }: EventCardProps) {
                 ? ` · ${formatEventTime(event.date_time)}`
                 : ""}
             </p>
+            <span
+              className={`inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-wide backdrop-blur-md translate-y-2 opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 ${
+                isExternal
+                  ? "border-sky-400/40 bg-sky-500/25 text-sky-100"
+                  : "border-white/25 bg-white/15 text-white shadow-sm"
+              }`}
+            >
+              {isExternal ? "Partner Site ↗" : "Book Now →"}
+            </span>
           </div>
         </div>
       </div>

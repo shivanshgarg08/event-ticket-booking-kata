@@ -22,11 +22,189 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
   return [
-    "rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+    "rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 active:scale-[0.97]",
     isActive
       ? "bg-surface-3 text-ink-primary"
       : "text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
   ].join(" ");
+}
+
+interface CityPickerProps {
+  selectedCity: string;
+  cityCounts: Record<string, number>;
+  onSelectCity: (city: string) => void;
+  ariaLabel: string;
+  fullWidth?: boolean;
+}
+
+function CityPicker({
+  selectedCity,
+  cityCounts,
+  onSelectCity,
+  ariaLabel,
+  fullWidth = false,
+}: CityPickerProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const handleMouseEnter = () => {
+    clearCloseTimer();
+    setIsOpen(true);
+  };
+
+  const handleMouseLeave = () => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setIsOpen(false);
+    }, 150);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearCloseTimer();
+    };
+  }, [clearCloseTimer]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isOpen]);
+
+  const activeLabel =
+    CITY_OPTIONS.find((opt) => opt.value === selectedCity)?.label ??
+    "All Cities";
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className={`relative ${fullWidth ? "w-full" : ""}`}
+    >
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => {
+          clearCloseTimer();
+          setIsOpen((prev) => !prev);
+        }}
+        className={
+          fullWidth
+            ? "flex w-full items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm font-medium text-ink-primary transition-all duration-200 hover:border-white/20 hover:bg-surface-3 active:scale-[0.99] focus:outline-none"
+            : "flex items-center gap-2 rounded-full border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-all duration-200 hover:border-white/20 hover:bg-surface-3 active:scale-[0.97] focus:outline-none"
+        }
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <svg
+            className="h-3.5 w-3.5 shrink-0 text-accent"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span className="truncate">{activeLabel}</span>
+        </span>
+        <svg
+          className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+            isOpen ? "rotate-180 text-ink-primary" : ""
+          }`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      <div
+        role="listbox"
+        aria-label={`${ariaLabel} options`}
+        aria-hidden={!isOpen}
+        className={`absolute z-50 mt-2 origin-top rounded-2xl border border-white/10 bg-zinc-950/95 p-1.5 shadow-2xl backdrop-blur-xl transition-all duration-200 ease-out ${
+          fullWidth ? "left-0 right-0" : "left-0 min-w-[220px]"
+        } ${
+          isOpen
+            ? "visible translate-y-0 scale-100 opacity-100 pointer-events-auto"
+            : "invisible -translate-y-1 scale-95 opacity-0 pointer-events-none"
+        }`}
+      >
+        {CITY_OPTIONS.map((option) => {
+          const isSelected = selectedCity === option.value;
+          const count = option.value ? cityCounts[option.value] : undefined;
+          return (
+            <button
+              key={option.label}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              onClick={() => {
+                onSelectCity(option.value);
+                setIsOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors duration-150 hover:bg-white/10 focus:outline-none focus-visible:bg-white/10 ${
+                isSelected ? "bg-white/10 text-white" : "text-zinc-300"
+              }`}
+            >
+              <span className="truncate">{option.label}</span>
+              <span className="flex shrink-0 items-center gap-2">
+                {typeof count === "number" && (
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold tabular-nums-data text-zinc-300">
+                    {count}
+                  </span>
+                )}
+                {isSelected && (
+                  <svg
+                    className="h-3.5 w-3.5 text-rose-400"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 /** Responsive District + BookMyShow-inspired navigation bar. */
@@ -112,12 +290,6 @@ export function Navbar() {
     };
   }, [searchQuery, urlSearch, applySearchToUrl]);
 
-  const formatCityLabel = (option: (typeof CITY_OPTIONS)[number]) => {
-    if (!option.value) return option.label;
-    const count = cityCounts[option.value];
-    return typeof count === "number" ? `${option.label} (${count})` : option.label;
-  };
-
   const handleCityChange = (city: string) => {
     const nextParams = new URLSearchParams(searchParams);
     if (city) {
@@ -183,34 +355,13 @@ export function Navbar() {
           </nav>
         </div>
 
-        <div className="hidden md:flex items-center gap-2 rounded-full border border-border-subtle bg-surface-2 px-3 py-1.5">
-          <svg
-            className="h-3.5 w-3.5 shrink-0 text-accent"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-            <circle cx="12" cy="10" r="3" />
-          </svg>
-          <select
-            aria-label="Select city"
-            value={selectedCity}
-            onChange={(e) => handleCityChange(e.target.value)}
-            className="bg-transparent text-xs font-medium text-ink-primary focus:outline-none cursor-pointer"
-          >
-            {CITY_OPTIONS.map((option) => (
-              <option
-                key={option.label}
-                value={option.value}
-                className="bg-surface-2 text-ink-primary"
-              >
-                {formatCityLabel(option)}
-              </option>
-            ))}
-          </select>
+        <div className="hidden md:flex items-center">
+          <CityPicker
+            selectedCity={selectedCity}
+            cityCounts={cityCounts}
+            onSelectCity={handleCityChange}
+            ariaLabel="Select city"
+          />
         </div>
 
         <form
@@ -257,7 +408,7 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2 text-sm font-medium text-ink-primary transition-colors hover:bg-surface-3"
+                className="rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2 text-sm font-medium text-ink-primary transition-all duration-200 hover:border-white/25 hover:bg-surface-3 active:scale-[0.97]"
               >
                 Logout
               </button>
@@ -266,13 +417,13 @@ export function Navbar() {
             <>
               <Link
                 to="/login"
-                className="rounded-xl px-3.5 py-2 text-sm font-medium text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary"
+                className="rounded-xl px-3.5 py-2 text-sm font-medium text-ink-secondary transition-all duration-200 hover:bg-surface-2 hover:text-ink-primary active:scale-[0.97]"
               >
                 Login
               </Link>
               <Link
                 to="/register"
-                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-hover"
+                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-all duration-200 hover:bg-accent-hover hover:shadow-[0_4px_16px_-4px_rgba(244,63,94,0.45)] active:scale-[0.97]"
               >
                 Register
               </Link>
@@ -318,22 +469,13 @@ export function Navbar() {
           </form>
 
           <div className="mb-3">
-            <label htmlFor="mobile-city-select" className="sr-only">
-              Select city
-            </label>
-            <select
-              id="mobile-city-select"
-              aria-label="Select city mobile"
-              value={selectedCity}
-              onChange={(e) => handleCityChange(e.target.value)}
-              className="w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none"
-            >
-              {CITY_OPTIONS.map((option) => (
-                <option key={option.label} value={option.value}>
-                  {formatCityLabel(option)}
-                </option>
-              ))}
-            </select>
+            <CityPicker
+              selectedCity={selectedCity}
+              cityCounts={cityCounts}
+              onSelectCity={handleCityChange}
+              ariaLabel="Select city mobile"
+              fullWidth
+            />
           </div>
 
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">

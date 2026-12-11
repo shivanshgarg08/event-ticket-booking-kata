@@ -116,7 +116,9 @@ describe("HomePage", () => {
     expect(searchBoxes).toHaveLength(1);
 
     // 5-city selector includes Pune and Hyderabad
-    const citySelect = screen.getByLabelText("Select city");
+    const cityTrigger = screen.getByLabelText("Select city");
+    expect(cityTrigger).toHaveAttribute("aria-haspopup", "listbox");
+    fireEvent.click(cityTrigger);
     expect(
       screen.getByRole("option", { name: /pune/i })
     ).toBeInTheDocument();
@@ -124,7 +126,7 @@ describe("HomePage", () => {
       screen.getByRole("option", { name: /hyderabad/i })
     ).toBeInTheDocument();
 
-    fireEvent.change(citySelect, { target: { value: "Pune" } });
+    fireEvent.click(screen.getByRole("option", { name: /pune/i }));
 
     // Category pill
     fireEvent.click(screen.getByRole("button", { name: "Music" }));
@@ -133,9 +135,12 @@ describe("HomePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Under ₹500" }));
 
     // Sort dropdown
-    fireEvent.change(screen.getByLabelText("Sort by"), {
-      target: { value: "price_asc" },
-    });
+    const sortTrigger = screen.getByLabelText("Sort by");
+    expect(sortTrigger).toHaveAttribute("aria-haspopup", "listbox");
+    fireEvent.click(sortTrigger);
+    fireEvent.click(
+      screen.getByRole("option", { name: "Price: Low to High" })
+    );
 
     // Open collapsible Filters drawer and set From/To Date and Min Price
     fireEvent.click(screen.getByRole("button", { name: /filters/i }));
@@ -227,15 +232,38 @@ describe("HomePage", () => {
     });
 
     // Filter by Hyderabad in Navbar city selector
-    fireEvent.change(screen.getByLabelText("Select city"), {
-      target: { value: "Hyderabad" },
-    });
+    fireEvent.click(screen.getByLabelText("Select city"));
+    fireEvent.click(screen.getByRole("option", { name: /hyderabad/i }));
     await waitFor(() => {
       expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
         media_type: "movie",
         city: "Hyderabad",
       });
     });
+  });
+
+  it("opens the custom City dropdown on hover and selects Pune", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
+
+    renderHomePage();
+    await screen.findByText("Midnight Synthwave Live");
+
+    const cityTrigger = screen.getByLabelText("Select city");
+    expect(cityTrigger).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.mouseEnter(cityTrigger.parentElement!);
+    expect(cityTrigger).toHaveAttribute("aria-expanded", "true");
+
+    const puneOption = screen.getByRole("option", { name: /pune/i });
+    fireEvent.click(puneOption);
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
+        city: "Pune",
+      });
+    });
+    expect(cityTrigger).toHaveTextContent("Pune");
+    expect(cityTrigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("separates Now Showing (Movies) and Live Events & Experiences when All is selected and both exist", async () => {

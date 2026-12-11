@@ -168,6 +168,148 @@ function groupEventsChronologically(
   }));
 }
 
+interface SortDropdownProps {
+  value: EventSortBy;
+  onChange: (value: EventSortBy) => void;
+}
+
+function SortDropdown({ value, onChange }: SortDropdownProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const handleMouseEnter = () => {
+    clearCloseTimer();
+    setIsOpen(true);
+  };
+
+  const handleMouseLeave = () => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setIsOpen(false);
+    }, 150);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearCloseTimer();
+    };
+  }, [clearCloseTimer]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isOpen]);
+
+  const activeLabel =
+    SORT_OPTIONS.find((opt) => opt.value === value)?.label ?? "Date: Soonest";
+
+  return (
+    <div
+      ref={containerRef}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className="relative"
+    >
+      <button
+        type="button"
+        id="sort-by-select"
+        aria-label="Sort by"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => {
+          clearCloseTimer();
+          setIsOpen((prev) => !prev);
+        }}
+        className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-all duration-200 hover:border-white/20 hover:bg-surface-3 active:scale-[0.97] focus:outline-none"
+      >
+        <span>{activeLabel}</span>
+        <svg
+          className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+            isOpen ? "rotate-180 text-ink-primary" : ""
+          }`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      <div
+        role="listbox"
+        aria-label="Sort by options"
+        aria-hidden={!isOpen}
+        className={`absolute right-0 z-50 mt-2 min-w-[200px] origin-top-right rounded-2xl border border-white/10 bg-zinc-950/95 p-1.5 shadow-2xl backdrop-blur-xl transition-all duration-200 ease-out ${
+          isOpen
+            ? "visible translate-y-0 scale-100 opacity-100 pointer-events-auto"
+            : "invisible -translate-y-1 scale-95 opacity-0 pointer-events-none"
+        }`}
+      >
+        {SORT_OPTIONS.map((opt) => {
+          const isSelected = value === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              onClick={() => {
+                onChange(opt.value);
+                setIsOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors duration-150 hover:bg-white/10 focus:outline-none focus-visible:bg-white/10 ${
+                isSelected ? "bg-white/10 text-white" : "text-zinc-300"
+              }`}
+            >
+              <span>{opt.label}</span>
+              {isSelected && (
+                <svg
+                  className="h-3.5 w-3.5 shrink-0 text-rose-400"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  aria-hidden="true"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** District + Resident Advisor-inspired Event Discovery page. */
 export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -462,10 +604,10 @@ export function HomePage() {
                 type="button"
                 onClick={() => handleCategoryClick(cat)}
                 aria-pressed={isSelected}
-                className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-wide transition-colors ${
+                className={`shrink-0 rounded-full border px-4 py-1.5 text-xs font-semibold tracking-wide transition-all duration-200 active:scale-[0.97] ${
                   isSelected
-                    ? "border-accent bg-accent text-white"
-                    : "border-border-subtle bg-surface-1 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                    ? "border-accent bg-accent text-white shadow-[0_4px_14px_-4px_rgba(244,63,94,0.5)]"
+                    : "border-border-subtle bg-surface-1 text-ink-secondary hover:border-white/20 hover:bg-surface-2 hover:text-ink-primary"
                 }`}
               >
                 {cat}
@@ -483,9 +625,9 @@ export function HomePage() {
             type="button"
             onClick={() => updateParams({ view: "grid" })}
             aria-pressed={viewMode === "grid"}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-[0.97] ${
               viewMode === "grid"
-                ? "bg-surface-3 text-ink-primary"
+                ? "bg-surface-3 text-ink-primary shadow-sm"
                 : "text-ink-secondary hover:text-ink-primary"
             }`}
           >
@@ -495,9 +637,9 @@ export function HomePage() {
             type="button"
             onClick={() => updateParams({ view: "list" })}
             aria-pressed={viewMode === "list"}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-[0.97] ${
               viewMode === "list"
-                ? "bg-surface-3 text-ink-primary"
+                ? "bg-surface-3 text-ink-primary shadow-sm"
                 : "text-ink-secondary hover:text-ink-primary"
             }`}
           >
@@ -528,10 +670,10 @@ export function HomePage() {
                       }
                 )
               }
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-[0.97] ${
                 isTodayActive
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                  ? "border-accent bg-accent/15 text-accent shadow-[0_0_12px_-3px_rgba(244,63,94,0.35)]"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-white/20 hover:bg-surface-3 hover:text-ink-primary"
               }`}
             >
               Today
@@ -550,10 +692,10 @@ export function HomePage() {
                       }
                 )
               }
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-[0.97] ${
                 isWeekendActive
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                  ? "border-accent bg-accent/15 text-accent shadow-[0_0_12px_-3px_rgba(244,63,94,0.35)]"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-white/20 hover:bg-surface-3 hover:text-ink-primary"
               }`}
             >
               This Weekend
@@ -569,10 +711,10 @@ export function HomePage() {
                     : { min_price: null, max_price: "500" }
                 )
               }
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-[0.97] ${
                 isUnder500Active
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                  ? "border-accent bg-accent/15 text-accent shadow-[0_0_12px_-3px_rgba(244,63,94,0.35)]"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-white/20 hover:bg-surface-3 hover:text-ink-primary"
               }`}
             >
               Under ₹500
@@ -588,10 +730,10 @@ export function HomePage() {
                     : { min_price: null, max_price: "1500" }
                 )
               }
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-[0.97] ${
                 isUnder1500Active
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                  ? "border-accent bg-accent/15 text-accent shadow-[0_0_12px_-3px_rgba(244,63,94,0.35)]"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-white/20 hover:bg-surface-3 hover:text-ink-primary"
               }`}
             >
               Under ₹1,500
@@ -605,10 +747,10 @@ export function HomePage() {
                   booking_mode: isDirectBookingActive ? null : "internal",
                 })
               }
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-[0.97] ${
                 isDirectBookingActive
-                  ? "border-accent bg-accent/15 text-accent"
-                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+                  ? "border-accent bg-accent/15 text-accent shadow-[0_0_12px_-3px_rgba(244,63,94,0.35)]"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-white/20 hover:bg-surface-3 hover:text-ink-primary"
               }`}
             >
               Direct Booking
@@ -618,30 +760,17 @@ export function HomePage() {
           {/* Sort Dropdown & Collapsible Filters Trigger */}
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-2">
-              <label
-                htmlFor="sort-by-select"
-                className="text-xs font-medium text-ink-muted"
-              >
+              <span className="text-xs font-medium text-ink-muted">
                 Sort by
-              </label>
-              <select
-                id="sort-by-select"
-                aria-label="Sort by"
+              </span>
+              <SortDropdown
                 value={sortBy}
-                onChange={(e) =>
+                onChange={(nextSort) =>
                   updateParams({
-                    sort_by:
-                      e.target.value === "date_asc" ? null : e.target.value,
+                    sort_by: nextSort === "date_asc" ? null : nextSort,
                   })
                 }
-                className="rounded-xl border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
 
             <div className="relative" ref={filtersContainerRef}>
@@ -650,10 +779,10 @@ export function HomePage() {
                 aria-expanded={isFiltersOpen}
                 aria-controls="advanced-filters-panel"
                 onClick={() => setIsFiltersOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 active:scale-[0.97] ${
                   isFiltersOpen || drawerFilterCount > 0
-                    ? "border-accent bg-accent/15 text-accent"
-                    : "border-border-strong bg-surface-2 text-ink-primary hover:bg-surface-3"
+                    ? "border-accent bg-accent/15 text-accent shadow-[0_0_12px_-3px_rgba(244,63,94,0.35)]"
+                    : "border-border-strong bg-surface-2 text-ink-primary hover:border-white/25 hover:bg-surface-3"
                 }`}
               >
                 <svg
@@ -674,13 +803,17 @@ export function HomePage() {
                 )}
               </button>
 
-              {isFiltersOpen && (
-                <div
-                  id="advanced-filters-panel"
-                  role="region"
-                  aria-label="Date and price filters"
-                  className="fixed inset-x-4 bottom-4 z-50 rounded-2xl border border-border-strong bg-surface-1 p-5 shadow-2xl sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80"
-                >
+              <div
+                id="advanced-filters-panel"
+                role="region"
+                aria-label="Date and price filters"
+                aria-hidden={!isFiltersOpen}
+                className={`fixed inset-x-4 bottom-4 z-50 origin-top-right rounded-2xl border border-white/10 bg-zinc-950/95 p-5 shadow-2xl backdrop-blur-xl transition-all duration-200 ease-out sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80 ${
+                  isFiltersOpen
+                    ? "visible translate-y-0 scale-100 opacity-100 pointer-events-auto"
+                    : "invisible -translate-y-1 scale-95 opacity-0 pointer-events-none"
+                }`}
+              >
                   <div className="mb-3 flex items-center justify-between">
                     <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-primary">
                       Price &amp; Date Filters
@@ -793,13 +926,12 @@ export function HomePage() {
                     <button
                       type="button"
                       onClick={() => setIsFiltersOpen(false)}
-                      className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover"
+                      className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-200 hover:bg-accent-hover active:scale-[0.97]"
                     >
                       Done
                     </button>
                   </div>
                 </div>
-              )}
             </div>
           </div>
         </div>
@@ -835,7 +967,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={handleResetFilters}
-              className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
+              className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary transition-all duration-200 hover:border-white/25 hover:bg-surface-3 active:scale-[0.97]"
             >
               Reset all
             </button>
@@ -861,7 +993,7 @@ export function HomePage() {
             <button
               type="button"
               onClick={() => void fetchEvents()}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-hover"
+              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-all duration-200 hover:bg-accent-hover hover:shadow-[0_4px_16px_-4px_rgba(244,63,94,0.45)] active:scale-[0.97]"
             >
               Retry
             </button>
@@ -879,7 +1011,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={handleResetFilters}
-                className="mt-5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-hover"
+                className="mt-5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-all duration-200 hover:bg-accent-hover hover:shadow-[0_4px_16px_-4px_rgba(244,63,94,0.45)] active:scale-[0.97]"
               >
                 Clear filters
               </button>
@@ -967,7 +1099,7 @@ export function HomePage() {
                     return (
                       <div
                         key={ev.id}
-                        className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+                        className="group relative flex flex-col gap-4 rounded-xl px-3 py-4 transition-all duration-200 hover:bg-white/[0.04] before:absolute before:bottom-3 before:left-0 before:top-3 before:w-0.5 before:rounded-full before:bg-rose-500 before:opacity-0 before:transition-opacity before:duration-200 hover:before:opacity-100 sm:flex-row sm:items-center sm:justify-between"
                       >
                         <div className="flex items-center gap-4 min-w-0">
                           <Link
@@ -1025,7 +1157,7 @@ export function HomePage() {
                           </span>
                           <Link
                             to={`/events/${ev.id}`}
-                            className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover no-underline"
+                            className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-all duration-200 hover:bg-accent-hover hover:shadow-[0_4px_14px_-4px_rgba(244,63,94,0.45)] active:scale-[0.97] no-underline"
                           >
                             {isExternal ? "View" : "Book"}
                           </Link>
