@@ -511,3 +511,234 @@ def test_list_events_filter_by_city_media_type_and_featured(
     res_featured = client.get("/api/events", params={"featured": "true"})
     assert res_featured.status_code == 200
     assert [e["event_code"] for e in res_featured.json()] == ["FLT-DEL-MOV"]
+
+
+def test_create_event_with_booking_mode_and_external_metadata(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events persists booking_mode, external_ticket_url, and organizer_name."""
+    payload = _event_payload(
+        event_code="EXT-001",
+        booking_mode="external",
+        external_ticket_url="https://example.com/tickets/123",
+        organizer_name="Auro Live",
+    )
+    response = client.post("/api/events", json=payload, headers=admin_auth_headers)
+    assert response.status_code == 201
+    data = response.json()
+    assert data["booking_mode"] == "external"
+    assert data["external_ticket_url"] == "https://example.com/tickets/123"
+    assert data["organizer_name"] == "Auro Live"
+
+    fetched = client.get(f"/api/events/{data['id']}")
+    assert fetched.status_code == 200
+    fetched_data = fetched.json()
+    assert fetched_data["booking_mode"] == "external"
+    assert fetched_data["external_ticket_url"] == "https://example.com/tickets/123"
+    assert fetched_data["organizer_name"] == "Auro Live"
+
+    default_res = client.post(
+        "/api/events",
+        json=_event_payload(event_code="INT-DEF-001"),
+        headers=admin_auth_headers,
+    )
+    assert default_res.status_code == 201
+    default_data = default_res.json()
+    assert default_data["booking_mode"] == "internal"
+    assert default_data["external_ticket_url"] is None
+    assert default_data["organizer_name"] is None
+
+
+@pytest.mark.parametrize(
+    "invalid_override",
+    [
+        {"external_ticket_url": "javascript:alert(1)"},
+        {"external_ticket_url": "not-a-url"},
+        {"booking_mode": "partner"},
+    ],
+)
+def test_create_event_invalid_booking_mode_or_external_url_returns_422(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    invalid_override: dict[str, Any],
+) -> None:
+    """POST /api/events rejects invalid external_ticket_url or booking_mode with 422."""
+    response = client.post(
+        "/api/events",
+        json=_event_payload(**invalid_override),
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_list_events_sorting_and_pagination(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events supports sort_by (price_asc, price_desc, date_asc) and limit/offset."""
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRT-100",
+        ticket_price="100.00",
+        date_time="2027-09-01T18:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRT-400",
+        ticket_price="400.00",
+        date_time="2027-06-01T18:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRT-200",
+        ticket_price="200.00",
+        date_time="2027-08-01T18:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRT-300",
+        ticket_price="300.00",
+        date_time="2027-07-01T18:00:00Z",
+    )
+
+    res_price_asc = client.get("/api/events", params={"sort_by": "price_asc"})
+    assert res_price_asc.status_code == 200
+    assert [e["event_code"] for e in res_price_asc.json()] == [
+        "SRT-100",
+        "SRT-200",
+        "SRT-300",
+        "SRT-400",
+    ]
+
+    res_price_desc = client.get("/api/events", params={"sort_by": "price_desc"})
+    assert res_price_desc.status_code == 200
+    assert [e["event_code"] for e in res_price_desc.json()] == [
+        "SRT-400",
+        "SRT-300",
+        "SRT-200",
+        "SRT-100",
+    ]
+
+    res_date_asc = client.get("/api/events", params={"sort_by": "date_asc"})
+    assert res_date_asc.status_code == 200
+    assert [e["event_code"] for e in res_date_asc.json()] == [
+        "SRT-400",
+        "SRT-300",
+        "SRT-200",
+        "SRT-100",
+    ]
+
+    res_paged = client.get(
+        "/api/events",
+        params={"sort_by": "price_asc", "limit": 2, "offset": 1},
+    )
+    assert res_paged.status_code == 200
+    assert [e["event_code"] for e in res_paged.json()] == ["SRT-200", "SRT-300"]
+
+    res_invalid = client.get("/api/events", params={"sort_by": "popularity"})
+    assert res_invalid.status_code == 422
+
+
+def test_list_events_five_cities_and_city_counts(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events filters 5 Indian cities and GET /api/events/cities summarizes counts."""
+    _create_event(client, admin_auth_headers, event_code="CTY-DEL", city="Delhi NCR")
+    _create_event(client, admin_auth_headers, event_code="CTY-MUM", city="Mumbai")
+    _create_event(client, admin_auth_headers, event_code="CTY-BLR-1", city="Bengaluru")
+    _create_event(client, admin_auth_headers, event_code="CTY-BLR-2", city="Bengaluru")
+    _create_event(client, admin_auth_headers, event_code="CTY-PUN", city="Pune")
+    _create_event(client, admin_auth_headers, event_code="CTY-HYD", city="Hyderabad")
+
+    res_all = client.get("/api/events")
+    assert res_all.status_code == 200
+    assert {e["event_code"] for e in res_all.json()} == {
+        "CTY-DEL",
+        "CTY-MUM",
+        "CTY-BLR-1",
+        "CTY-BLR-2",
+        "CTY-PUN",
+        "CTY-HYD",
+    }
+
+    res_pune = client.get("/api/events", params={"city": "Pune"})
+    assert res_pune.status_code == 200
+    assert [e["event_code"] for e in res_pune.json()] == ["CTY-PUN"]
+
+    res_hyd = client.get("/api/events", params={"city": "Hyderabad"})
+    assert res_hyd.status_code == 200
+    assert [e["event_code"] for e in res_hyd.json()] == ["CTY-HYD"]
+
+    res_cities = client.get("/api/events/cities")
+    assert res_cities.status_code == 200
+    counts_by_city = {item["city"]: item["count"] for item in res_cities.json()}
+    assert counts_by_city == {
+        "Delhi NCR": 1,
+        "Mumbai": 1,
+        "Bengaluru": 2,
+        "Pune": 1,
+        "Hyderabad": 1,
+    }
+
+
+def test_get_related_events_returns_up_to_4_and_404_for_unknown(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events/{id}/related returns up to 4 upcoming matching events and 404 if missing."""
+    target = _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-TARGET",
+        city="Pune",
+        category="Music",
+        date_time="2027-07-01T19:00:00Z",
+    )
+    matching_codes: set[str] = set()
+    for idx in range(5):
+        code = f"REL-MATCH-{idx}"
+        matching_codes.add(code)
+        _create_event(
+            client,
+            admin_auth_headers,
+            event_code=code,
+            city="Pune" if idx % 2 == 0 else "Mumbai",
+            category="Music",
+            date_time=f"2027-08-0{idx + 1}T19:00:00Z",
+        )
+
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-PAST",
+        city="Pune",
+        category="Music",
+        date_time="2020-01-01T10:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-OTHER",
+        city="Mumbai",
+        category="Tech",
+        date_time="2027-08-15T10:00:00Z",
+    )
+
+    res = client.get(f"/api/events/{target['id']}/related")
+    assert res.status_code == 200
+    related = res.json()
+    assert 1 <= len(related) <= 4
+    returned_codes = {e["event_code"] for e in related}
+    assert "REL-TARGET" not in returned_codes
+    assert "REL-PAST" not in returned_codes
+    assert "REL-OTHER" not in returned_codes
+    assert returned_codes.issubset(matching_codes)
+
+    not_found_res = client.get(f"/api/events/{uuid.uuid4()}/related")
+    assert not_found_res.status_code == 404

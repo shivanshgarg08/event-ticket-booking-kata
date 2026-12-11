@@ -610,3 +610,32 @@ def test_list_user_bookings_status_filter_and_newest_first_order(
     assert all_res.status_code == 200
     all_items = all_res.json()
     assert [b["id"] for b in all_items] == [b3_id, b2_id, b1_id]
+
+
+def test_create_booking_external_event_returns_400(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """Booking an event with booking_mode='external' returns 400 and creates no booking row."""
+    event = _create_event(
+        client,
+        admin_auth_headers,
+        booking_mode="external",
+        external_ticket_url="https://example.com/tickets/123",
+        seats_available=50,
+    )
+
+    response = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 1},
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 400
+    detail = response.json().get("detail", "")
+    assert "external" in detail.lower()
+    assert "provider" in detail.lower() or "link" in detail.lower()
+
+    bookings_res = client.get("/api/bookings", headers=user_auth_headers)
+    assert bookings_res.status_code == 200
+    assert bookings_res.json() == []

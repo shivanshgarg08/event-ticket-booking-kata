@@ -347,3 +347,159 @@ def test_sync_upstream_failure_returns_502_without_corrupting_db(
     assert after_res.status_code == 200
     codes = [e["event_code"] for e in after_res.json()]
     assert "PRE-SYNC-SAFE" in codes
+
+
+def test_sync_india_events_requires_admin_rbac(
+    client: TestClient,
+    user_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/admin/sync/india-events returns 401 unauthenticated and 403 for users."""
+    unauth_res = client.post("/api/admin/sync/india-events")
+    assert unauth_res.status_code == 401
+
+    user_res = client.post("/api/admin/sync/india-events", headers=user_auth_headers)
+    assert user_res.status_code == 403
+
+
+def test_sync_india_events_missing_api_key_returns_503(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POST /api/admin/sync/india-events returns 503 when SERPAPI_API_KEY is unset."""
+    monkeypatch.setattr(settings, "SERPAPI_API_KEY", "", raising=False)
+
+    response = client.post("/api/admin/sync/india-events", headers=admin_auth_headers)
+    assert response.status_code == 503
+    data = response.json()
+    assert isinstance(data.get("detail"), str) and len(data["detail"]) > 0
+
+
+def test_sync_india_events_pune_and_all_cities_deduplicates(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POST /api/admin/sync/india-events syncs SerpApi Google Events and deduplicates reruns."""
+    monkeypatch.setattr(settings, "SERPAPI_API_KEY", "test-serpapi-key", raising=False)
+    supported_cities = ("Delhi NCR", "Mumbai", "Bengaluru", "Pune", "Hyderabad")
+    queried_cities: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        q = request.url.params.get("q", "")
+        matched_city = next((c for c in supported_cities if c.lower() in q.lower()), "Pune")
+        queried_cities.append(matched_city)
+        slug = matched_city.lower().replace(" ", "-")
+        return httpx.Response(
+            200,
+            json={
+                "events_results": [
+                    {
+                        "title": f"Sunburn Arena {matched_city}",
+                        "date": {"start_date": "Jul 25", "when": "2027-07-25T19:00:00Z"},
+                        "address": [f"Main Arena, {matched_city}"],
+                        "link": f"https://tickets.example.com/{slug}/sunburn-2027",
+                        "thumbnail": f"https://cdn.example.com/{slug}.jpg",
+                        "venue": {"name": f"{matched_city} Dome"},
+                    }
+                ]
+            },
+            request=request,
+        )
+
+    _mock_httpx(monkeypatch, handler)
+
+    pune_res = client.post(
+        "/api/admin/sync/india-events",
+        params={"city": "Pune"},
+        headers=admin_auth_headers,
+    )
+    assert pune_res.status_code == 200
+    summary = pune_res.json()
+    assert summary["source"] == "serpapi_google_events"
+    assert summary["created"] == 1
+    assert summary["updated"] == 0
+    assert summary["skipped"] == 0
+    assert summary["total_processed"] == 1
+
+    events_res = client.get("/api/events", params={"city": "Pune"})
+    assert events_res.status_code == 200
+    pune_events = events_res.json()
+    assert len(pune_events) == 1
+    evt = pune_events[0]
+    assert evt["booking_mode"] == "external"
+    assert evt["external_source"] == "serpapi_google_events"
+    assert evt["external_ticket_url"] == "https://tickets.example.com/pune/sunburn-2027"
+    assert evt["last_synced_at"] is not None
+
+    rerun_res = client.post(
+        "/api/admin/sync/india-events",
+        params={"city": "Pune"},
+        headers=admin_auth_headers,
+    )
+    assert rerun_res.status_code == 200
+    rerun_summary = rerun_res.json()
+    assert rerun_summary["source"] == "serpapi_google_events"
+    assert rerun_summary["created"] == 0
+    assert rerun_summary["updated"] == 1
+    assert rerun_summary["total_processed"] == 1
+
+    dedup_events_res = client.get("/api/events", params={"city": "Pune"})
+    assert dedup_events_res.status_code == 200
+    assert len(dedup_events_res.json()) == 1
+
+    queried_cities.clear()
+    all_res = client.post(
+        "/api/admin/sync/india-events",
+        params={"city": "all"},
+        headers=admin_auth_headers,
+    )
+    assert all_res.status_code == 200
+    all_summary = all_res.json()
+    assert all_summary["source"] == "serpapi_google_events"
+    assert all_summary["total_processed"] == 5
+    assert set(queried_cities) == set(supported_cities)
+
+    all_events_res = client.get("/api/events")
+    assert all_events_res.status_code == 200
+    assert {e["city"] for e in all_events_res.json()} == set(supported_cities)
+
+
+@pytest.mark.parametrize("failure_mode", ["http_500", "timeout"])
+def test_sync_india_events_upstream_failure_returns_502(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    failure_mode: str,
+) -> None:
+    """Upstream 500 or ReadTimeout on India events sync returns 502 without corrupting DB."""
+    monkeypatch.setattr(settings, "SERPAPI_API_KEY", "test-serpapi-key", raising=False)
+
+    seed_res = client.post(
+        "/api/events",
+        json={
+            "event_code": "PRE-INDIA-SAFE",
+            "name": "Existing India Event",
+            "venue": "Safe Arena",
+            "category": "Music",
+            "date_time": "2027-08-01T18:00:00Z",
+            "ticket_price": "500.00",
+            "seats_available": 50,
+        },
+        headers=admin_auth_headers,
+    )
+    assert seed_res.status_code == 201
+
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        if failure_mode == "timeout":
+            raise httpx.ReadTimeout("Upstream timed out", request=request)
+        return httpx.Response(500, json={"error": "upstream down"}, request=request)
+
+    _mock_httpx(monkeypatch, failing_handler)
+
+    res = client.post("/api/admin/sync/india-events", headers=admin_auth_headers)
+    assert res.status_code == 502
+
+    after_res = client.get("/api/events")
+    assert after_res.status_code == 200
+    assert "PRE-INDIA-SAFE" in [e["event_code"] for e in after_res.json()]
