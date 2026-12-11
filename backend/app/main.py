@@ -13,7 +13,7 @@ DEFAULT_LOCAL_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
-allowed_origins = list(dict.fromkeys([*settings.CORS_ORIGINS, *DEFAULT_LOCAL_ORIGINS]))
+allowed_origins = list(dict.fromkeys(settings.cors_origins_list or DEFAULT_LOCAL_ORIGINS))
 
 app.add_middleware(
     CORSMiddleware,
@@ -27,6 +27,12 @@ app.include_router(auth_router, prefix="/api/auth")
 app.include_router(events_router, prefix="/api/events")
 app.include_router(bookings_router, prefix="/api/bookings")
 app.include_router(admin_sync_router, prefix="/api/admin/sync")
+
+
+@app.get("/health")
+def root_health_check() -> dict[str, str]:
+    """Return service health status for Render/Docker health checks."""
+    return {"status": "ok"}
 
 
 @app.get("/api/health")
