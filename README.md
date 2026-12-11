@@ -51,6 +51,15 @@ A full-stack **StagePass** Event Ticket Booking & Discovery Platform built for t
   - Strict genre-matched **Related Events** on event detail pages
   - Embedded **Media Trailers** and full **Booking History** management
 
+  ### System Architecture
+
+```mermaid
+flowchart LR
+    U[User Browser] -->|HTTPS| V[Vercel: React 18 + Vite SPA]
+    V -->|REST API + JWT| R[Render: Dockerized FastAPI]
+    R -->|SQLAlchemy + Row-Level Locks| DB[(PostgreSQL)]
+```
+
 ---
 
 ## Tech Stack
