@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HeroCarousel } from "../components/HeroCarousel";
 import type { Event } from "../types/api";
 
@@ -42,6 +42,10 @@ const FEATURED_EVENTS: Event[] = [
 ];
 
 describe("HeroCarousel", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("renders featured slide details, navigates with arrows & dots, and triggers Watch Trailer", () => {
     const onWatchTrailer = vi.fn();
 
@@ -85,6 +89,58 @@ describe("HeroCarousel", () => {
     fireEvent.click(screen.getByRole("button", { name: /previous slide/i }));
     expect(
       screen.getByRole("heading", { name: "Seedhe Maut Live" })
+    ).toBeInTheDocument();
+  });
+
+  it("auto-advances after 6000ms and pauses on mouseEnter", () => {
+    vi.useFakeTimers();
+
+    render(
+      <MemoryRouter>
+        <HeroCarousel events={FEATURED_EVENTS} />
+      </MemoryRouter>
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Pushpa 2: The Rule" })
+    ).toBeInTheDocument();
+
+    // Hover pauses auto-advance
+    const carousel = screen.getByRole("region", { name: "Featured events" });
+    fireEvent.mouseEnter(carousel);
+    act(() => {
+      vi.advanceTimersByTime(6500);
+    });
+    expect(
+      screen.getByRole("heading", { name: "Pushpa 2: The Rule" })
+    ).toBeInTheDocument();
+
+    // Unhover resumes auto-advance
+    fireEvent.mouseLeave(carousel);
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(
+      screen.getByRole("heading", { name: "Seedhe Maut Live" })
+    ).toBeInTheDocument();
+  });
+
+  it("supports Left/Right arrow keyboard navigation", () => {
+    render(
+      <MemoryRouter>
+        <HeroCarousel events={FEATURED_EVENTS} />
+      </MemoryRouter>
+    );
+
+    const carousel = screen.getByRole("region", { name: "Featured events" });
+    fireEvent.keyDown(carousel, { key: "ArrowRight" });
+    expect(
+      screen.getByRole("heading", { name: "Seedhe Maut Live" })
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(carousel, { key: "ArrowLeft" });
+    expect(
+      screen.getByRole("heading", { name: "Pushpa 2: The Rule" })
     ).toBeInTheDocument();
   });
 });

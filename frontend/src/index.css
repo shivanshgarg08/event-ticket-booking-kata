@@ -29,4 +29,30 @@
   .tabular-nums-data {
     font-variant-numeric: tabular-nums;
   }
+
+  .animate-carousel-progress {
+    animation: carousel-progress 6000ms linear forwards;
+  }
+
+  .animate-carousel-fade {
+    animation: carousel-fade 350ms ease-out;
+  }
+}
+
+@keyframes carousel-progress {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes carousel-fade {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
 }

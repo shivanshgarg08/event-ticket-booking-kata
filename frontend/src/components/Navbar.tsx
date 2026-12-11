@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Link,
   NavLink,
@@ -7,13 +7,18 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { getEventCities } from "../lib/api";
 
 const CITY_OPTIONS = [
   { label: "All Cities", value: "" },
   { label: "Delhi NCR", value: "Delhi NCR" },
   { label: "Mumbai", value: "Mumbai" },
   { label: "Bengaluru", value: "Bengaluru" },
+  { label: "Pune", value: "Pune" },
+  { label: "Hyderabad", value: "Hyderabad" },
 ] as const;
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
   return [
@@ -30,10 +35,88 @@ export function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [searchQuery, setSearchQuery] = useState("");
+  const urlSearch = searchParams.get("q") ?? searchParams.get("search") ?? "";
+  const [searchQuery, setSearchQuery] = useState(urlSearch);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cityCounts, setCityCounts] = useState<Record<string, number>>({});
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedCity = searchParams.get("city") ?? "";
+
+  useEffect(() => {
+    let cancelled = false;
+    void getEventCities()
+      .then((rows) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        const map: Record<string, number> = {};
+        for (const row of rows) {
+          if (row && typeof row.city === "string") {
+            map[row.city] = row.count;
+          }
+        }
+        setCityCounts(map);
+      })
+      .catch(() => {
+        // City counts are optional; fall back to static city labels.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setSearchQuery(urlSearch);
+  }, [urlSearch]);
+
+  const applySearchToUrl = useCallback(
+    (rawValue: string) => {
+      const trimmed = rawValue.trim();
+      const nextParams = new URLSearchParams(
+        location.pathname === "/" ? searchParams : undefined
+      );
+      if (trimmed) {
+        nextParams.set("q", trimmed);
+      } else {
+        nextParams.delete("q");
+      }
+      nextParams.delete("search");
+      if (selectedCity && location.pathname !== "/") {
+        nextParams.set("city", selectedCity);
+      }
+      if (location.pathname === "/") {
+        setSearchParams(nextParams, { replace: true });
+      } else {
+        const qs = nextParams.toString();
+        navigate(qs ? `/?${qs}` : "/");
+      }
+    },
+    [location.pathname, navigate, searchParams, selectedCity, setSearchParams]
+  );
+
+  useEffect(() => {
+    const trimmedLocal = searchQuery.trim();
+    const trimmedUrl = urlSearch.trim();
+    if (trimmedLocal === trimmedUrl) {
+      return;
+    }
+
+    debounceTimerRef.current = setTimeout(() => {
+      applySearchToUrl(searchQuery);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [searchQuery, urlSearch, applySearchToUrl]);
+
+  const formatCityLabel = (option: (typeof CITY_OPTIONS)[number]) => {
+    if (!option.value) return option.label;
+    const count = cityCounts[option.value];
+    return typeof count === "number" ? `${option.label} (${count})` : option.label;
+  };
 
   const handleCityChange = (city: string) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -53,21 +136,12 @@ export function Navbar() {
 
   const handleSearchSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const trimmed = searchQuery.trim();
-    const nextParams = new URLSearchParams(
-      location.pathname === "/" ? searchParams : undefined
-    );
-    if (trimmed) {
-      nextParams.set("search", trimmed);
-    } else {
-      nextParams.delete("search");
-    }
-    if (selectedCity) {
-      nextParams.set("city", selectedCity);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
     }
     setMobileMenuOpen(false);
-    const qs = nextParams.toString();
-    navigate(qs ? `/?${qs}` : "/");
+    applySearchToUrl(searchQuery);
   };
 
   const handleLogout = () => {
@@ -133,7 +207,7 @@ export function Navbar() {
                 value={option.value}
                 className="bg-surface-2 text-ink-primary"
               >
-                {option.label}
+                {formatCityLabel(option)}
               </option>
             ))}
           </select>
@@ -141,7 +215,7 @@ export function Navbar() {
 
         <form
           onSubmit={handleSearchSubmit}
-          className="hidden lg:flex flex-1 max-w-sm items-center"
+          className="hidden sm:flex flex-1 max-w-sm items-center"
           role="search"
         >
           <div className="relative w-full">
@@ -256,7 +330,7 @@ export function Navbar() {
             >
               {CITY_OPTIONS.map((option) => (
                 <option key={option.label} value={option.value}>
-                  {option.label}
+                  {formatCityLabel(option)}
                 </option>
               ))}
             </select>

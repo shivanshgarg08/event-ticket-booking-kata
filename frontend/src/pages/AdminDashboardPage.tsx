@@ -10,6 +10,14 @@ import type {
   SyncSummaryResponse,
 } from "../types/api";
 
+const INDIA_CITIES = [
+  "Delhi NCR",
+  "Mumbai",
+  "Bengaluru",
+  "Pune",
+  "Hyderabad",
+] as const;
+
 interface KpiSummary {
   totalEvents: number;
   totalAvailableSeats: number;
@@ -86,9 +94,10 @@ export function AdminDashboardPage() {
   const [isBookingsLoading, setIsBookingsLoading] = useState(false);
   const [bookingsError, setBookingsError] = useState<string | null>(null);
 
-  const [syncingSource, setSyncingSource] = useState<"movies" | "events" | null>(
-    null
-  );
+  const [syncingSource, setSyncingSource] = useState<
+    "movies" | "events" | "india" | null
+  >(null);
+  const [indiaSyncCity, setIndiaSyncCity] = useState<string>("ALL");
   const [syncSummary, setSyncSummary] = useState<SyncSummaryResponse | null>(
     null
   );
@@ -184,23 +193,52 @@ export function AdminDashboardPage() {
     closeFormModal();
   };
 
-  const handleSyncCatalog = async (source: "movies" | "events") => {
+  const handleSyncCatalog = async (source: "movies" | "events" | "india") => {
     setSyncingSource(source);
     setSyncSummary(null);
     setSyncError(null);
     try {
-      const summary =
-        source === "movies"
-          ? await adminSyncApi.syncLiveMovies({
-              region: "IN",
-              city: "Delhi NCR",
-              limit: 10,
-            })
-          : await adminSyncApi.syncLiveEvents({
-              country_code: "IN",
-              city: "Delhi",
-              limit: 10,
-            });
+      let summary: SyncSummaryResponse;
+      if (source === "movies") {
+        summary = await adminSyncApi.syncLiveMovies({
+          region: "IN",
+          city: "Delhi NCR",
+          limit: 10,
+        });
+      } else if (source === "events") {
+        summary = await adminSyncApi.syncLiveEvents({
+          country_code: "IN",
+          city: "Delhi",
+          limit: 10,
+        });
+      } else if (indiaSyncCity === "ALL") {
+        const results = await Promise.all(
+          INDIA_CITIES.map((city) =>
+            adminSyncApi.syncIndiaEvents({ city, limit: 10 })
+          )
+        );
+        summary = results.reduce<SyncSummaryResponse>(
+          (acc, item) => ({
+            source: item.source || "serpapi_india",
+            created: acc.created + item.created,
+            updated: acc.updated + item.updated,
+            skipped: acc.skipped + item.skipped,
+            total_processed: acc.total_processed + item.total_processed,
+          }),
+          {
+            source: "serpapi_india",
+            created: 0,
+            updated: 0,
+            skipped: 0,
+            total_processed: 0,
+          }
+        );
+      } else {
+        summary = await adminSyncApi.syncIndiaEvents({
+          city: indiaSyncCity,
+          limit: 10,
+        });
+      }
       setSyncSummary(summary);
       await loadEvents();
     } catch (err) {
@@ -324,6 +362,43 @@ export function AdminDashboardPage() {
                 ? "Syncing Events..."
                 : "Sync Live Events (Ticketmaster)"}
             </button>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="india-sync-city" className="sr-only">
+                India sync city
+              </label>
+              <select
+                id="india-sync-city"
+                aria-label="India sync city"
+                value={indiaSyncCity}
+                onChange={(e) => setIndiaSyncCity(e.target.value)}
+                disabled={syncingSource !== null}
+                className="rounded-xl border border-border-strong bg-surface-2 px-3 py-2 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none disabled:opacity-60"
+              >
+                <option value="ALL">All 5 Cities</option>
+                {INDIA_CITIES.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={syncingSource !== null}
+                onClick={() => void handleSyncCatalog("india")}
+                className="inline-flex items-center gap-2 rounded-xl border border-accent/40 bg-accent/15 px-4 py-2 text-xs font-semibold text-accent transition-colors hover:bg-accent/25 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {syncingSource === "india" && (
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent"
+                  />
+                )}
+                {syncingSource === "india"
+                  ? "Syncing India Events..."
+                  : "Sync India Events (SerpApi)"}
+              </button>
+            </div>
           </div>
         </div>
 

@@ -25,6 +25,18 @@ export interface TokenResponse {
 }
 
 export type MediaType = "event" | "movie";
+export type BookingMode = "internal" | "external";
+export type EventSortBy =
+  | "date_asc"
+  | "date_desc"
+  | "price_asc"
+  | "price_desc"
+  | "newest";
+
+export interface CityCountResponse {
+  city: string;
+  count: number;
+}
 
 export interface Event {
   id: string;
@@ -41,6 +53,10 @@ export interface Event {
   city?: string;
   is_featured?: boolean;
   external_source?: string;
+  booking_mode?: BookingMode;
+  external_ticket_url?: string | null;
+  organizer_name?: string | null;
+  last_synced_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -55,6 +71,10 @@ export interface EventFilters {
   city?: string;
   media_type?: MediaType;
   featured?: boolean;
+  booking_mode?: BookingMode;
+  sort_by?: EventSortBy;
+  limit?: number;
+  offset?: number;
 }
 
 export interface EventCreateRequest {
@@ -70,6 +90,9 @@ export interface EventCreateRequest {
   media_type?: MediaType;
   city?: string;
   is_featured?: boolean;
+  booking_mode?: BookingMode;
+  external_ticket_url?: string | null;
+  organizer_name?: string | null;
 }
 
 export type EventUpdateRequest = Partial<EventCreateRequest>;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { formatINR } from "../lib/currency";
 import {
@@ -7,6 +7,15 @@ import {
   getCategoryGradient,
 } from "../lib/format";
 import type { Event } from "../types/api";
+
+const AUTO_ADVANCE_MS = 6000;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 export interface HeroCarouselProps {
   events: Event[];
@@ -17,12 +26,52 @@ export interface HeroCarouselProps {
 export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
+    prefersReducedMotion()
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onChange);
+      return () => mq.removeEventListener("change", onChange);
+    }
+    return undefined;
+  }, []);
 
   useEffect(() => {
     if (activeIndex >= events.length && events.length > 0) {
       setActiveIndex(0);
     }
   }, [activeIndex, events.length]);
+
+  const hasMultiple = events.length > 1;
+  const isPaused = isHovered || isFocused || reducedMotion;
+
+  const handlePrev = useCallback(() => {
+    setActiveIndex((prev) => (prev === 0 ? events.length - 1 : prev - 1));
+  }, [events.length]);
+
+  const handleNext = useCallback(() => {
+    setActiveIndex((prev) => (prev === events.length - 1 ? 0 : prev + 1));
+  }, [events.length]);
+
+  useEffect(() => {
+    if (!hasMultiple || isPaused) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setActiveIndex((prev) => (prev === events.length - 1 ? 0 : prev + 1));
+    }, AUTO_ADVANCE_MS);
+    return () => clearTimeout(timer);
+  }, [activeIndex, events.length, hasMultiple, isPaused]);
 
   if (events.length === 0) {
     return null;
@@ -32,14 +81,23 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
   const gradient = getCategoryGradient(current.category);
   const showPoster =
     Boolean(current.thumbnail_url) && !imgErrors[current.id];
-  const hasMultiple = events.length > 1;
+  const isExternal = current.booking_mode === "external";
 
-  const handlePrev = () => {
-    setActiveIndex((prev) => (prev === 0 ? events.length - 1 : prev - 1));
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!hasMultiple) return;
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      handlePrev();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      handleNext();
+    }
   };
 
-  const handleNext = () => {
-    setActiveIndex((prev) => (prev === events.length - 1 ? 0 : prev + 1));
+  const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsFocused(false);
+    }
   };
 
   const dateLabel = formatEventDate(current.date_time);
@@ -48,18 +106,26 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
     current.media_type === "movie" ? "Now playing" : "Live"
   } at ${current.venue}${current.city ? `, ${current.city}` : ""} on ${dateLabel}${
     timeLabel ? ` at ${timeLabel}` : ""
-  }. ${
-    current.seats_available > 0
-      ? `${current.seats_available} seats currently available.`
-      : "Currently sold out."
+  }.${
+    isExternal
+      ? " External partner listing."
+      : current.seats_available > 0
+        ? ` ${current.seats_available} seats currently available.`
+        : " Currently sold out."
   }`;
 
   return (
     <div
-      className="relative overflow-hidden rounded-3xl border border-border-subtle bg-surface-1"
+      className="relative overflow-hidden rounded-3xl border border-border-subtle bg-surface-1 focus-visible:outline-none"
       role="region"
       aria-roledescription="carousel"
       aria-label="Featured events"
+      tabIndex={hasMultiple ? 0 : undefined}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onFocus={() => setIsFocused(true)}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
     >
       {/* Blurred Backdrop Glow */}
       <div
@@ -80,7 +146,12 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
       />
 
       {/* Slide Content */}
-      <div className="relative z-10 grid grid-cols-1 items-center gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10">
+      <div
+        key={current.id}
+        className={`relative z-10 grid grid-cols-1 items-center gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10 ${
+          reducedMotion ? "" : "animate-carousel-fade"
+        }`}
+      >
         <div className="space-y-4 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent">
@@ -186,12 +257,29 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
                   aria-selected={isActive}
                   aria-label={`Go to slide ${idx + 1}: ${item.name}`}
                   onClick={() => setActiveIndex(idx)}
-                  className={`h-2 rounded-full transition-all ${
+                  className={`relative h-2 overflow-hidden rounded-full transition-all duration-300 ${
                     isActive
-                      ? "w-6 bg-accent"
+                      ? "w-8 bg-white/25"
                       : "w-2 bg-white/30 hover:bg-white/60"
                   }`}
-                />
+                >
+                  {isActive && (
+                    <span
+                      key={`${item.id}-${activeIndex}`}
+                      aria-hidden="true"
+                      style={
+                        reducedMotion
+                          ? { width: "100%" }
+                          : {
+                              animationPlayState: isPaused ? "paused" : "running",
+                            }
+                      }
+                      className={`absolute inset-y-0 left-0 rounded-full bg-accent ${
+                        reducedMotion ? "" : "animate-carousel-progress"
+                      }`}
+                    />
+                  )}
+                </button>
               );
             })}
           </div>

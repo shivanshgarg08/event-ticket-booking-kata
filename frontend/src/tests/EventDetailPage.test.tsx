@@ -13,6 +13,7 @@ vi.mock("../lib/api", async (importOriginal) => {
     eventsApi: {
       ...actual.eventsApi,
       get: vi.fn(),
+      getRelated: vi.fn().mockResolvedValue([]),
       book: vi.fn(),
     },
   };
@@ -182,5 +183,63 @@ describe("EventDetailPage", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("renders external ticket handoff, Google Maps link, organizer, and related events for external listings", async () => {
+    vi.mocked(apiModule.eventsApi.get).mockResolvedValueOnce({
+      ...SAMPLE_EVENT,
+      city: "Bengaluru",
+      booking_mode: "external",
+      external_ticket_url: "https://tickets.partner.example.com/show-1",
+      organizer_name: "Sunburn Arena",
+      last_synced_at: "2026-12-10T10:00:00Z",
+    });
+    vi.mocked(apiModule.eventsApi.getRelated).mockResolvedValueOnce([
+      {
+        ...SAMPLE_EVENT,
+        id: "rel-1",
+        event_code: "MUS-999",
+        name: "Indie Acoustic Night",
+        city: "Bengaluru",
+      },
+    ]);
+
+    renderEventDetail();
+
+    expect(
+      await screen.findByRole("heading", { name: "Midnight Synthwave Live" })
+    ).toBeInTheDocument();
+
+    // Hides internal seat stepper and seat counts
+    expect(screen.queryByTestId("seat-count")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("seats-available")).not.toBeInTheDocument();
+
+    // External handoff card & provider link
+    expect(screen.getByText("External Event Discovery")).toBeInTheDocument();
+    const providerLink = screen.getByRole("link", {
+      name: /get tickets on provider/i,
+    });
+    expect(providerLink).toHaveAttribute(
+      "href",
+      "https://tickets.partner.example.com/show-1"
+    );
+    expect(providerLink).toHaveAttribute("target", "_blank");
+    expect(providerLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    // Organizer & Google Maps link
+    expect(screen.getByText("Sunburn Arena")).toBeInTheDocument();
+    const mapsLink = screen.getByRole("link", {
+      name: /view on google maps/i,
+    });
+    expect(mapsLink).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=Warehouse%209%20Bengaluru"
+    );
+
+    // Related Events section
+    expect(
+      await screen.findByRole("heading", { name: "Related Events" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Indie Acoustic Night")).toBeInTheDocument();
   });
 });

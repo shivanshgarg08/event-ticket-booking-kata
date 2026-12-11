@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Navbar } from "../components/Navbar";
+import * as authContextModule from "../context/AuthContext";
 import * as apiModule from "../lib/api";
 import { HomePage } from "../pages/HomePage";
 import type { Event } from "../types/api";
@@ -9,9 +11,11 @@ vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
   return {
     ...actual,
+    getEventCities: vi.fn().mockResolvedValue([]),
     eventsApi: {
       ...actual.eventsApi,
       list: vi.fn(),
+      getCities: vi.fn().mockResolvedValue([]),
     },
   };
 });
@@ -55,10 +59,27 @@ const SAMPLE_EVENTS: Event[] = [
   },
 ];
 
+function LocationDisplay() {
+  const location = useLocation();
+  return <div data-testid="location-search">{location.search}</div>;
+}
+
 function renderHomePage(initialEntry = "/") {
+  vi.spyOn(authContextModule, "useAuth").mockReturnValue({
+    user: null,
+    token: null,
+    isLoading: false,
+    isAdmin: false,
+    login: vi.fn(),
+    register: vi.fn(),
+    logout: vi.fn(),
+  });
+
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
+      <Navbar />
       <HomePage />
+      <LocationDisplay />
     </MemoryRouter>
   );
 }
@@ -84,16 +105,40 @@ describe("HomePage", () => {
     expect(screen.getByText("Sold Out")).toBeInTheDocument();
   });
 
-  it("builds filter queries for search, category, date range, and price range", async () => {
+  it("renders a single search input, 5-city selector, quick chips, sort dropdown, and collapsible filter drawer", async () => {
     vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
 
     renderHomePage();
     await screen.findByText("Midnight Synthwave Live");
 
+    // Only one visible searchbox in Navbar (no duplicate search box on HomePage)
+    const searchBoxes = screen.getAllByRole("searchbox");
+    expect(searchBoxes).toHaveLength(1);
+
+    // 5-city selector includes Pune and Hyderabad
+    const citySelect = screen.getByLabelText("Select city");
+    expect(
+      screen.getByRole("option", { name: /pune/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: /hyderabad/i })
+    ).toBeInTheDocument();
+
+    fireEvent.change(citySelect, { target: { value: "Pune" } });
+
+    // Category pill
     fireEvent.click(screen.getByRole("button", { name: "Music" }));
-    fireEvent.change(screen.getByLabelText("Search"), {
-      target: { value: "Synth" },
+
+    // Quick chip: Under ₹500
+    fireEvent.click(screen.getByRole("button", { name: "Under ₹500" }));
+
+    // Sort dropdown
+    fireEvent.change(screen.getByLabelText("Sort by"), {
+      target: { value: "price_asc" },
     });
+
+    // Open collapsible Filters drawer and set From/To Date and Min Price
+    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
     fireEvent.change(screen.getByLabelText("From Date"), {
       target: { value: "2026-11-01" },
     });
@@ -103,29 +148,38 @@ describe("HomePage", () => {
     fireEvent.change(screen.getByLabelText("Min Price (₹)"), {
       target: { value: "20" },
     });
-    fireEvent.change(screen.getByLabelText("Max Price (₹)"), {
-      target: { value: "100" },
-    });
+
+    // Submit search via Navbar form
+    fireEvent.change(searchBoxes[0], { target: { value: "Synth" } });
+    fireEvent.submit(searchBoxes[0].closest("form")!);
 
     await waitFor(() => {
       expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
         search: "Synth",
         category: "Music",
+        city: "Pune",
         date_from: "2026-11-01T00:00:00Z",
         date_to: "2026-11-30T23:59:59Z",
         min_price: "20",
-        max_price: "100",
+        max_price: "500",
+        sort_by: "price_asc",
       });
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /reset filters/i }));
+    // URL search params persisted
+    const qs = screen.getByTestId("location-search").textContent ?? "";
+    expect(qs).toContain("q=Synth");
+    expect(qs).toContain("city=Pune");
+    expect(qs).toContain("sort_by=price_asc");
+
+    fireEvent.click(screen.getByRole("button", { name: /reset all/i }));
 
     await waitFor(() => {
       expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({});
     });
   });
 
-  it("shows empty-state UI when filters match 0 events", async () => {
+  it("shows empty-state UI with Clear filters CTA when filters match 0 events", async () => {
     vi.mocked(apiModule.eventsApi.list)
       .mockResolvedValueOnce(SAMPLE_EVENTS)
       .mockResolvedValueOnce([]);
@@ -133,12 +187,17 @@ describe("HomePage", () => {
     renderHomePage();
     await screen.findByText("Midnight Synthwave Live");
 
-    fireEvent.change(screen.getByLabelText("Search"), {
+    const searchInput = screen.getByRole("searchbox");
+    fireEvent.change(searchInput, {
       target: { value: "NonExistentShow" },
     });
+    fireEvent.submit(searchInput.closest("form")!);
 
     expect(
       await screen.findByText("No events match your filters")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear filters" })
     ).toBeInTheDocument();
   });
 
@@ -167,14 +226,14 @@ describe("HomePage", () => {
       });
     });
 
-    // Filter by City dropdown
-    fireEvent.change(screen.getByLabelText("City"), {
-      target: { value: "Delhi NCR" },
+    // Filter by Hyderabad in Navbar city selector
+    fireEvent.change(screen.getByLabelText("Select city"), {
+      target: { value: "Hyderabad" },
     });
     await waitFor(() => {
       expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
         media_type: "movie",
-        city: "Delhi NCR",
+        city: "Hyderabad",
       });
     });
   });

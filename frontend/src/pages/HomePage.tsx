@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EventCard } from "../components/EventCard";
 import { HeroCarousel } from "../components/HeroCarousel";
@@ -10,7 +10,12 @@ import {
   formatEventTime,
   getCategoryGradient,
 } from "../lib/format";
-import type { Event, EventFilters, MediaType } from "../types/api";
+import type {
+  BookingMode,
+  Event,
+  EventFilters,
+  EventSortBy,
+} from "../types/api";
 
 const CATEGORIES = [
   "All",
@@ -23,24 +28,49 @@ const CATEGORIES = [
   "Festival",
 ] as const;
 
-const CITY_OPTIONS = [
-  { label: "All Cities", value: "" },
-  { label: "Delhi NCR", value: "Delhi NCR" },
-  { label: "Mumbai", value: "Mumbai" },
-  { label: "Bengaluru", value: "Bengaluru" },
-] as const;
+const SORT_OPTIONS: Array<{ label: string; value: EventSortBy }> = [
+  { label: "Date: Soonest", value: "date_asc" },
+  { label: "Price: Low to High", value: "price_asc" },
+  { label: "Price: High to Low", value: "price_desc" },
+  { label: "Newest", value: "newest" },
+];
 
 type ViewMode = "grid" | "list";
 
-interface FilterState {
-  search: string;
-  category: string;
-  mediaType: MediaType | "";
-  city: string;
-  dateFrom: string;
-  dateTo: string;
-  minPrice: string;
-  maxPrice: string;
+function formatLocalISODate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getTodayRange(): { fromDate: string; toDate: string } {
+  const today = formatLocalISODate(new Date());
+  return { fromDate: today, toDate: today };
+}
+
+function getThisWeekendRange(): { fromDate: string; toDate: string } {
+  const now = new Date();
+  const day = now.getDay(); // 0 = Sun, 6 = Sat
+  const start = new Date(now);
+  const end = new Date(now);
+
+  if (day === 0) {
+    // Sunday: today only
+  } else if (day === 6) {
+    // Saturday: Sat -> Sun
+    end.setDate(now.getDate() + 1);
+  } else {
+    // Mon-Fri: upcoming Sat -> Sun
+    const daysUntilSat = 6 - day;
+    start.setDate(now.getDate() + daysUntilSat);
+    end.setDate(now.getDate() + daysUntilSat + 1);
+  }
+
+  return {
+    fromDate: formatLocalISODate(start),
+    toDate: formatLocalISODate(end),
+  };
 }
 
 function EventGridSkeleton() {
@@ -141,64 +171,99 @@ function groupEventsChronologically(
 /** District + Resident Advisor-inspired Event Discovery page. */
 export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const urlSearch = searchParams.get("search") ?? "";
-  const urlCity = searchParams.get("city") ?? "";
 
-  const [filters, setFilters] = useState<FilterState>(() => ({
-    search: urlSearch,
-    category: "",
-    mediaType: "",
-    city: urlCity,
-    dateFrom: "",
-    dateTo: "",
-    minPrice: "",
-    maxPrice: "",
-  }));
+  const q = searchParams.get("q") ?? searchParams.get("search") ?? "";
+  const city = searchParams.get("city") ?? "";
+  const category = searchParams.get("category") ?? "";
+  const sortBy = (searchParams.get("sort_by") as EventSortBy | null) ?? "date_asc";
+  const fromDate = searchParams.get("from_date") ?? "";
+  const toDate = searchParams.get("to_date") ?? "";
+  const minPrice = searchParams.get("min_price") ?? "";
+  const maxPrice = searchParams.get("max_price") ?? "";
+  const bookingMode = (searchParams.get("booking_mode") as BookingMode | null) ?? "";
+  const viewMode: ViewMode = searchParams.get("view") === "list" ? "list" : "grid";
 
-  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const filtersContainerRef = useRef<HTMLDivElement | null>(null);
+
   const [events, setEvents] = useState<Event[]>([]);
   const [featuredEvents, setFeaturedEvents] = useState<Event[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [trailerEvent, setTrailerEvent] = useState<Event | null>(null);
 
-  useEffect(() => {
-    setFilters((prev) => {
-      if (prev.search === urlSearch && prev.city === urlCity) {
-        return prev;
+  const updateParams = useCallback(
+    (updates: Record<string, string | null | undefined>) => {
+      const next = new URLSearchParams(searchParams);
+      next.delete("search");
+      for (const [key, value] of Object.entries(updates)) {
+        if (value === null || value === undefined || value === "") {
+          next.delete(key);
+        } else {
+          next.set(key, value);
+        }
       }
-      return { ...prev, search: urlSearch, city: urlCity };
-    });
-  }, [urlSearch, urlCity]);
+      setSearchParams(next);
+    },
+    [searchParams, setSearchParams]
+  );
 
-  const fetchEvents = useCallback(async (activeFilters: FilterState) => {
+  useEffect(() => {
+    if (!isFiltersOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsFiltersOpen(false);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        filtersContainerRef.current &&
+        !filtersContainerRef.current.contains(e.target as Node)
+      ) {
+        setIsFiltersOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [isFiltersOpen]);
+
+  const fetchEvents = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
     const apiFilters: EventFilters = {};
-    if (activeFilters.search.trim()) {
-      apiFilters.search = activeFilters.search.trim();
+    if (q.trim()) {
+      apiFilters.search = q.trim();
     }
-    if (activeFilters.category) {
-      apiFilters.category = activeFilters.category;
+    if (category === "Movies") {
+      apiFilters.media_type = "movie";
+    } else if (category) {
+      apiFilters.category = category;
     }
-    if (activeFilters.mediaType) {
-      apiFilters.media_type = activeFilters.mediaType;
+    if (city) {
+      apiFilters.city = city;
     }
-    if (activeFilters.city) {
-      apiFilters.city = activeFilters.city;
+    if (fromDate) {
+      apiFilters.date_from = `${fromDate}T00:00:00Z`;
     }
-    if (activeFilters.dateFrom) {
-      apiFilters.date_from = `${activeFilters.dateFrom}T00:00:00Z`;
+    if (toDate) {
+      apiFilters.date_to = `${toDate}T23:59:59Z`;
     }
-    if (activeFilters.dateTo) {
-      apiFilters.date_to = `${activeFilters.dateTo}T23:59:59Z`;
+    if (minPrice !== "") {
+      apiFilters.min_price = minPrice;
     }
-    if (activeFilters.minPrice !== "") {
-      apiFilters.min_price = activeFilters.minPrice;
+    if (maxPrice !== "") {
+      apiFilters.max_price = maxPrice;
     }
-    if (activeFilters.maxPrice !== "") {
-      apiFilters.max_price = activeFilters.maxPrice;
+    if (bookingMode) {
+      apiFilters.booking_mode = bookingMode;
+    }
+    if (sortBy && sortBy !== "date_asc") {
+      apiFilters.sort_by = sortBy;
     }
 
     try {
@@ -217,59 +282,110 @@ export function HomePage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [
+    q,
+    category,
+    city,
+    fromDate,
+    toDate,
+    minPrice,
+    maxPrice,
+    bookingMode,
+    sortBy,
+  ]);
 
   useEffect(() => {
-    void fetchEvents(filters);
-  }, [fetchEvents, filters]);
-
-  const handleCitySelect = (city: string) => {
-    setFilters((prev) => ({ ...prev, city }));
-    const nextParams = new URLSearchParams(searchParams);
-    if (city) {
-      nextParams.set("city", city);
-    } else {
-      nextParams.delete("city");
-    }
-    setSearchParams(nextParams);
-  };
+    void fetchEvents();
+  }, [fetchEvents]);
 
   const handleCategoryClick = (cat: (typeof CATEGORIES)[number]) => {
-    if (cat === "All") {
-      setFilters((prev) => ({ ...prev, category: "", mediaType: "" }));
-    } else if (cat === "Movies") {
-      setFilters((prev) => ({ ...prev, category: "", mediaType: "movie" }));
-    } else {
-      setFilters((prev) => ({ ...prev, category: cat, mediaType: "" }));
-    }
+    updateParams({ category: cat === "All" ? null : cat });
   };
 
   const handleResetFilters = () => {
-    setFilters({
-      search: "",
-      category: "",
-      mediaType: "",
-      city: "",
-      dateFrom: "",
-      dateTo: "",
-      minPrice: "",
-      maxPrice: "",
-    });
-    if (searchParams.has("search") || searchParams.has("city")) {
-      setSearchParams({});
-    }
+    setIsFiltersOpen(false);
+    setSearchParams(viewMode === "list" ? { view: "list" } : {});
   };
 
-  const hasActiveFilters = Boolean(
-    filters.search.trim() ||
-      filters.category ||
-      filters.mediaType ||
-      filters.city ||
-      filters.dateFrom ||
-      filters.dateTo ||
-      filters.minPrice !== "" ||
-      filters.maxPrice !== ""
-  );
+  const todayRange = useMemo(() => getTodayRange(), []);
+  const weekendRange = useMemo(() => getThisWeekendRange(), []);
+
+  const isTodayActive =
+    fromDate === todayRange.fromDate && toDate === todayRange.toDate;
+  const isWeekendActive =
+    fromDate === weekendRange.fromDate && toDate === weekendRange.toDate;
+  const isUnder500Active = maxPrice === "500" && minPrice === "";
+  const isUnder1500Active = maxPrice === "1500" && minPrice === "";
+  const isDirectBookingActive = bookingMode === "internal";
+
+  const drawerFilterCount = [fromDate, toDate, minPrice, maxPrice].filter(
+    Boolean
+  ).length;
+
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> =
+      [];
+    if (q.trim()) {
+      chips.push({
+        key: "q",
+        label: `Search: "${q.trim()}"`,
+        onRemove: () => updateParams({ q: null }),
+      });
+    }
+    if (city) {
+      chips.push({
+        key: "city",
+        label: `City: ${city}`,
+        onRemove: () => updateParams({ city: null }),
+      });
+    }
+    if (category) {
+      chips.push({
+        key: "category",
+        label: `Category: ${category}`,
+        onRemove: () => updateParams({ category: null }),
+      });
+    }
+    if (fromDate || toDate) {
+      const label =
+        fromDate && toDate
+          ? fromDate === toDate
+            ? `Date: ${fromDate}`
+            : `Dates: ${fromDate} → ${toDate}`
+          : fromDate
+            ? `From: ${fromDate}`
+            : `Until: ${toDate}`;
+      chips.push({
+        key: "dates",
+        label,
+        onRemove: () => updateParams({ from_date: null, to_date: null }),
+      });
+    }
+    if (minPrice || maxPrice) {
+      const label =
+        minPrice && maxPrice
+          ? `Price: ₹${minPrice}–₹${maxPrice}`
+          : minPrice
+            ? `Min: ₹${minPrice}`
+            : `Under ₹${maxPrice}`;
+      chips.push({
+        key: "price",
+        label,
+        onRemove: () => updateParams({ min_price: null, max_price: null }),
+      });
+    }
+    if (bookingMode) {
+      chips.push({
+        key: "booking_mode",
+        label:
+          bookingMode === "internal" ? "Direct Booking" : "External Listing",
+        onRemove: () => updateParams({ booking_mode: null }),
+      });
+    }
+    return chips;
+  }, [q, city, category, fromDate, toDate, minPrice, maxPrice, bookingMode, updateParams]);
+
+  const hasActiveFilters = activeChips.length > 0 || sortBy !== "date_asc";
 
   const raDateGroups = useMemo(
     () => groupEventsChronologically(events),
@@ -294,7 +410,8 @@ export function HomePage() {
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-ink-secondary sm:text-base">
             Discover underground concerts, stand-up specials, cinema premieres,
-            and weekend festivals across Delhi NCR, Mumbai &amp; Bengaluru.
+            and weekend festivals across Delhi NCR, Mumbai, Bengaluru, Pune &amp;
+            Hyderabad.
           </p>
         </div>
       )}
@@ -308,11 +425,7 @@ export function HomePage() {
         >
           {CATEGORIES.map((cat) => {
             const isSelected =
-              cat === "All"
-                ? filters.category === "" && filters.mediaType === ""
-                : cat === "Movies"
-                  ? filters.mediaType === "movie"
-                  : filters.category === cat;
+              cat === "All" ? category === "" : category === cat;
             return (
               <button
                 key={cat}
@@ -338,7 +451,7 @@ export function HomePage() {
         >
           <button
             type="button"
-            onClick={() => setViewMode("grid")}
+            onClick={() => updateParams({ view: "grid" })}
             aria-pressed={viewMode === "grid"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               viewMode === "grid"
@@ -350,7 +463,7 @@ export function HomePage() {
           </button>
           <button
             type="button"
-            onClick={() => setViewMode("list")}
+            onClick={() => updateParams({ view: "list" })}
             aria-pressed={viewMode === "list"}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               viewMode === "list"
@@ -363,143 +476,340 @@ export function HomePage() {
         </div>
       </div>
 
-      {/* Multi-Filter Bar */}
+      {/* Consumer Discovery Toolbar */}
       <div className="mt-4 rounded-2xl border border-border-subtle bg-surface-1 p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7">
-          <div className="lg:col-span-2">
-            <label
-              htmlFor="filter-search"
-              className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
-            >
-              Search
-            </label>
-            <input
-              id="filter-search"
-              type="search"
-              value={filters.search}
-              onChange={(e) => {
-                const value = e.target.value;
-                setFilters((prev) => ({ ...prev, search: value }));
-              }}
-              placeholder="Artist, event name, or venue..."
-              className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="filter-city"
-              className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
-            >
-              City
-            </label>
-            <select
-              id="filter-city"
-              value={filters.city}
-              onChange={(e) => handleCitySelect(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none"
-            >
-              {CITY_OPTIONS.map((option) => (
-                <option key={option.label} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label
-              htmlFor="filter-date-from"
-              className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
-            >
-              From Date
-            </label>
-            <input
-              id="filter-date-from"
-              type="date"
-              value={filters.dateFrom}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, dateFrom: e.target.value }))
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          {/* Quick Filter Chips */}
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Quick filters"
+          >
+            <button
+              type="button"
+              aria-pressed={isTodayActive}
+              onClick={() =>
+                updateParams(
+                  isTodayActive
+                    ? { from_date: null, to_date: null }
+                    : {
+                        from_date: todayRange.fromDate,
+                        to_date: todayRange.toDate,
+                      }
+                )
               }
-              className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none"
-            />
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                isTodayActive
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+              }`}
+            >
+              Today
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isWeekendActive}
+              onClick={() =>
+                updateParams(
+                  isWeekendActive
+                    ? { from_date: null, to_date: null }
+                    : {
+                        from_date: weekendRange.fromDate,
+                        to_date: weekendRange.toDate,
+                      }
+                )
+              }
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                isWeekendActive
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+              }`}
+            >
+              This Weekend
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isUnder500Active}
+              onClick={() =>
+                updateParams(
+                  isUnder500Active
+                    ? { max_price: null }
+                    : { min_price: null, max_price: "500" }
+                )
+              }
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                isUnder500Active
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+              }`}
+            >
+              Under ₹500
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isUnder1500Active}
+              onClick={() =>
+                updateParams(
+                  isUnder1500Active
+                    ? { max_price: null }
+                    : { min_price: null, max_price: "1500" }
+                )
+              }
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                isUnder1500Active
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+              }`}
+            >
+              Under ₹1,500
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isDirectBookingActive}
+              onClick={() =>
+                updateParams({
+                  booking_mode: isDirectBookingActive ? null : "internal",
+                })
+              }
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                isDirectBookingActive
+                  ? "border-accent bg-accent/15 text-accent"
+                  : "border-border-subtle bg-surface-2 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+              }`}
+            >
+              Direct Booking
+            </button>
           </div>
 
-          <div>
-            <label
-              htmlFor="filter-date-to"
-              className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
-            >
-              To Date
-            </label>
-            <input
-              id="filter-date-to"
-              type="date"
-              value={filters.dateTo}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, dateTo: e.target.value }))
-              }
-              className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none"
-            />
-          </div>
+          {/* Sort Dropdown & Collapsible Filters Trigger */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="sort-by-select"
+                className="text-xs font-medium text-ink-muted"
+              >
+                Sort by
+              </label>
+              <select
+                id="sort-by-select"
+                aria-label="Sort by"
+                value={sortBy}
+                onChange={(e) =>
+                  updateParams({
+                    sort_by:
+                      e.target.value === "date_asc" ? null : e.target.value,
+                  })
+                }
+                className="rounded-xl border border-border-subtle bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary focus:border-accent focus:outline-none"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <label
-              htmlFor="filter-min-price"
-              className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
-            >
-              Min Price (₹)
-            </label>
-            <input
-              id="filter-min-price"
-              type="number"
-              min="0"
-              step="1"
-              value={filters.minPrice}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, minPrice: e.target.value }))
-              }
-              placeholder="0"
-              className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted tabular-nums-data focus:border-accent focus:outline-none"
-            />
-          </div>
+            <div className="relative" ref={filtersContainerRef}>
+              <button
+                type="button"
+                aria-expanded={isFiltersOpen}
+                aria-controls="advanced-filters-panel"
+                onClick={() => setIsFiltersOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  isFiltersOpen || drawerFilterCount > 0
+                    ? "border-accent bg-accent/15 text-accent"
+                    : "border-border-strong bg-surface-2 text-ink-primary hover:bg-surface-3"
+                }`}
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />
+                </svg>
+                Filters
+                {drawerFilterCount > 0 && (
+                  <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">
+                    {drawerFilterCount}
+                  </span>
+                )}
+              </button>
 
-          <div>
-            <label
-              htmlFor="filter-max-price"
-              className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
-            >
-              Max Price (₹)
-            </label>
-            <input
-              id="filter-max-price"
-              type="number"
-              min="0"
-              step="1"
-              value={filters.maxPrice}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, maxPrice: e.target.value }))
-              }
-              placeholder="5000"
-              className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary placeholder:text-ink-muted tabular-nums-data focus:border-accent focus:outline-none"
-            />
+              {isFiltersOpen && (
+                <div
+                  id="advanced-filters-panel"
+                  role="region"
+                  aria-label="Date and price filters"
+                  className="fixed inset-x-4 bottom-4 z-50 rounded-2xl border border-border-strong bg-surface-1 p-5 shadow-2xl sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80"
+                >
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-primary">
+                      Price &amp; Date Filters
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setIsFiltersOpen(false)}
+                      aria-label="Close filters"
+                      className="rounded-lg p-1 text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="filter-date-from"
+                        className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
+                      >
+                        From Date
+                      </label>
+                      <input
+                        id="filter-date-from"
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) =>
+                          updateParams({ from_date: e.target.value })
+                        }
+                        className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary focus:border-accent focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="filter-date-to"
+                        className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
+                      >
+                        To Date
+                      </label>
+                      <input
+                        id="filter-date-to"
+                        type="date"
+                        value={toDate}
+                        onChange={(e) =>
+                          updateParams({ to_date: e.target.value })
+                        }
+                        className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary focus:border-accent focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="filter-min-price"
+                        className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
+                      >
+                        Min Price (₹)
+                      </label>
+                      <input
+                        id="filter-min-price"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={minPrice}
+                        onChange={(e) =>
+                          updateParams({ min_price: e.target.value })
+                        }
+                        placeholder="0"
+                        className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted tabular-nums-data focus:border-accent focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="filter-max-price"
+                        className="block text-[11px] font-medium uppercase tracking-wider text-ink-muted"
+                      >
+                        Max Price (₹)
+                      </label>
+                      <input
+                        id="filter-max-price"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={maxPrice}
+                        onChange={(e) =>
+                          updateParams({ max_price: e.target.value })
+                        }
+                        placeholder="5000"
+                        className="mt-1 w-full rounded-xl border border-border-subtle bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted tabular-nums-data focus:border-accent focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateParams({
+                          from_date: null,
+                          to_date: null,
+                          min_price: null,
+                          max_price: null,
+                        })
+                      }
+                      className="text-xs font-medium text-ink-secondary hover:text-ink-primary"
+                    >
+                      Clear dates &amp; price
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsFiltersOpen(false)}
+                      className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-3">
-          <p className="text-xs text-ink-muted tabular-nums-data">
-            {isLoading
-              ? "Searching events..."
-              : `${events.length} ${events.length === 1 ? "event" : "events"} found`}
-          </p>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            disabled={!hasActiveFilters}
-            className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Reset filters
-          </button>
+        {/* Active Filter Chips & Result Count */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-ink-muted tabular-nums-data">
+              {isLoading
+                ? "Searching events..."
+                : `${events.length} ${events.length === 1 ? "event" : "events"} found`}
+            </p>
+
+            {activeChips.map((chip) => (
+              <span
+                key={chip.key}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-ink-primary"
+              >
+                {chip.label}
+                <button
+                  type="button"
+                  onClick={chip.onRemove}
+                  aria-label={`Remove ${chip.label}`}
+                  className="text-ink-muted hover:text-ink-primary"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
+            >
+              Reset all
+            </button>
+          )}
         </div>
       </div>
 
@@ -520,7 +830,7 @@ export function HomePage() {
             </div>
             <button
               type="button"
-              onClick={() => void fetchEvents(filters)}
+              onClick={() => void fetchEvents()}
               className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-hover"
             >
               Retry
@@ -541,7 +851,7 @@ export function HomePage() {
                 onClick={handleResetFilters}
                 className="mt-5 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-hover"
               >
-                Reset filters
+                Clear filters
               </button>
             )}
           </div>
@@ -560,6 +870,7 @@ export function HomePage() {
                 </h2>
                 <div className="divide-y divide-border-subtle">
                   {group.items.map((ev) => {
+                    const isExternal = ev.booking_mode === "external";
                     const seatBadge = getSeatBadge(ev.seats_available);
                     const gradient = getCategoryGradient(ev.category);
                     const timeStr = formatEventTime(ev.date_time);
@@ -577,6 +888,7 @@ export function HomePage() {
                               <img
                                 src={ev.thumbnail_url}
                                 alt={ev.name}
+                                loading="lazy"
                                 className="h-full w-full object-cover"
                               />
                             ) : (
@@ -607,11 +919,17 @@ export function HomePage() {
                         </div>
 
                         <div className="flex shrink-0 items-center justify-between gap-4 sm:justify-end">
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${seatBadge.className}`}
-                          >
-                            {seatBadge.label}
-                          </span>
+                          {isExternal ? (
+                            <span className="inline-flex items-center rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
+                              External Listing
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${seatBadge.className}`}
+                            >
+                              {seatBadge.label}
+                            </span>
+                          )}
                           <span className="text-sm font-bold text-ink-primary tabular-nums-data">
                             {formatINR(ev.ticket_price)}
                           </span>
@@ -619,7 +937,7 @@ export function HomePage() {
                             to={`/events/${ev.id}`}
                             className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover no-underline"
                           >
-                            Book
+                            {isExternal ? "View" : "Book"}
                           </Link>
                         </div>
                       </div>

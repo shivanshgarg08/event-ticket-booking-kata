@@ -3,6 +3,7 @@ import type {
   ApiValidationErrorItem,
   Booking,
   BookingStatus,
+  CityCountResponse,
   Event,
   EventCreateRequest,
   EventFilters,
@@ -211,6 +212,18 @@ function buildEventQueryString(filters?: EventFilters): string {
   if (filters.featured !== undefined) {
     params.set("featured", String(filters.featured));
   }
+  if (filters.booking_mode) {
+    params.set("booking_mode", filters.booking_mode);
+  }
+  if (filters.sort_by) {
+    params.set("sort_by", filters.sort_by);
+  }
+  if (filters.limit !== undefined) {
+    params.set("limit", String(filters.limit));
+  }
+  if (filters.offset !== undefined) {
+    params.set("offset", String(filters.offset));
+  }
 
   const query = params.toString();
   return query ? `?${query}` : "";
@@ -221,8 +234,12 @@ export const eventsApi = {
     apiClient.get<Event[]>(`/api/events${buildEventQueryString(filters)}`, {
       token: null,
     }),
+  getCities: () =>
+    apiClient.get<CityCountResponse[]>("/api/events/cities", { token: null }),
   get: (eventId: string) =>
     apiClient.get<Event>(`/api/events/${eventId}`, { token: null }),
+  getRelated: (eventId: string) =>
+    apiClient.get<Event[]>(`/api/events/${eventId}/related`, { token: null }),
   create: (payload: EventCreateRequest) =>
     apiClient.post<Event>("/api/events", payload),
   update: (eventId: string, payload: EventUpdateRequest) =>
@@ -262,6 +279,11 @@ export interface SyncEventsParams {
   limit?: number;
 }
 
+export interface SyncIndiaEventsParams {
+  city?: string;
+  limit?: number;
+}
+
 function buildSyncQuery(
   params?: Record<string, string | number | undefined>
 ): string {
@@ -289,10 +311,19 @@ export const adminSyncApi = {
         params as Record<string, string | number | undefined> | undefined
       )}`
     ),
+  syncIndiaEvents: (params?: SyncIndiaEventsParams) =>
+    apiClient.post<SyncSummaryResponse>(
+      `/api/admin/sync/india-events${buildSyncQuery(
+        params as Record<string, string | number | undefined> | undefined
+      )}`
+    ),
 };
 
 export const getMyBookings = bookingsApi.list;
 export const getBookingById = bookingsApi.getBookingById;
 export const getEventBookings = eventsApi.getEventBookings;
+export const getEventCities = eventsApi.getCities;
+export const getRelatedEvents = eventsApi.getRelated;
 export const syncLiveMovies = adminSyncApi.syncLiveMovies;
 export const syncLiveEvents = adminSyncApi.syncLiveEvents;
+export const syncIndiaEvents = adminSyncApi.syncIndiaEvents;

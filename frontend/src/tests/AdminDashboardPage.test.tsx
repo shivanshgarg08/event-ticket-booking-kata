@@ -21,6 +21,7 @@ vi.mock("../lib/api", async (importOriginal) => {
       ...actual.adminSyncApi,
       syncLiveMovies: vi.fn(),
       syncLiveEvents: vi.fn(),
+      syncIndiaEvents: vi.fn(),
     },
   };
 });
@@ -456,5 +457,46 @@ describe("AdminDashboardPage", () => {
     expect(alertBanner).toHaveTextContent(
       /ticketmaster api key is not configured/i
     );
+  });
+
+  it("syncs India events via SerpApi for selected city and handles 503 error", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
+    vi.mocked(apiModule.adminSyncApi.syncIndiaEvents)
+      .mockResolvedValueOnce({
+        source: "serpapi_india",
+        created: 6,
+        updated: 1,
+        skipped: 0,
+        total_processed: 7,
+      })
+      .mockRejectedValueOnce(
+        new apiModule.ApiError(503, "SerpApi key is not configured")
+      );
+
+    renderAdminDashboard();
+    await screen.findByText("Midnight Synthwave Live");
+
+    fireEvent.change(screen.getByLabelText("India sync city"), {
+      target: { value: "Pune" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /sync india events \(serpapi\)/i })
+    );
+
+    const statusBanner = await screen.findByRole("status");
+    expect(statusBanner).toHaveTextContent(/6 created/i);
+    expect(statusBanner).toHaveTextContent(/1 updated/i);
+    expect(apiModule.adminSyncApi.syncIndiaEvents).toHaveBeenCalledWith({
+      city: "Pune",
+      limit: 10,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /sync india events \(serpapi\)/i })
+    );
+
+    const alertBanner = await screen.findByRole("alert");
+    expect(alertBanner).toHaveTextContent(/503/i);
+    expect(alertBanner).toHaveTextContent(/serpapi key is not configured/i);
   });
 });

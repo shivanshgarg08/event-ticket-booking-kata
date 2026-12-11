@@ -1,6 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
-import type { Event, EventCreateRequest, MediaType } from "../types/api";
+import type {
+  BookingMode,
+  Event,
+  EventCreateRequest,
+  MediaType,
+} from "../types/api";
 
 export interface EventFormModalProps {
   isOpen: boolean;
@@ -21,6 +26,9 @@ interface FormValues {
   seats_available: string;
   media_type: MediaType;
   is_featured: boolean;
+  booking_mode: BookingMode;
+  external_ticket_url: string;
+  organizer_name: string;
   thumbnail_url: string;
   video_url: string;
 }
@@ -58,6 +66,9 @@ function getInitialValues(event: Event | null): FormValues {
       seats_available: "",
       media_type: "event",
       is_featured: false,
+      booking_mode: "internal",
+      external_ticket_url: "",
+      organizer_name: "",
       thumbnail_url: "",
       video_url: "",
     };
@@ -73,6 +84,9 @@ function getInitialValues(event: Event | null): FormValues {
     seats_available: String(event.seats_available),
     media_type: event.media_type ?? "event",
     is_featured: Boolean(event.is_featured),
+    booking_mode: event.booking_mode ?? "internal",
+    external_ticket_url: event.external_ticket_url ?? "",
+    organizer_name: event.organizer_name ?? "",
     thumbnail_url: event.thumbnail_url ?? "",
     video_url: event.video_url ?? "",
   };
@@ -152,6 +166,16 @@ function validateForm(values: FormValues): FieldErrors {
     errors.video_url = "Video URL must be a valid http:// or https:// URL.";
   }
 
+  const trimmedExternalUrl = values.external_ticket_url.trim();
+  if (trimmedExternalUrl && !isValidHttpUrl(trimmedExternalUrl)) {
+    errors.external_ticket_url =
+      "External Ticket URL must be a valid http:// or https:// URL.";
+  }
+
+  if (values.organizer_name.trim().length > 160) {
+    errors.organizer_name = "Organizer name must be 160 characters or fewer.";
+  }
+
   return errors;
 }
 
@@ -227,6 +251,9 @@ export function EventFormModal({
       seats_available: Number(values.seats_available),
       media_type: values.media_type,
       is_featured: values.is_featured,
+      booking_mode: values.booking_mode,
+      external_ticket_url: values.external_ticket_url.trim() || null,
+      organizer_name: values.organizer_name.trim() || null,
       thumbnail_url: values.thumbnail_url.trim() || null,
       video_url: values.video_url.trim() || null,
     };
@@ -579,6 +606,74 @@ export function EventFormModal({
             {fieldErrors.video_url && (
               <p className="mt-1 text-xs text-status-danger">
                 {fieldErrors.video_url}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="event-booking-mode"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+              >
+                Booking Mode
+              </label>
+              <select
+                id="event-booking-mode"
+                value={values.booking_mode}
+                onChange={(e) =>
+                  updateField("booking_mode", e.target.value as BookingMode)
+                }
+                className={inputBaseClass}
+              >
+                <option value="internal">Internal (StagePass)</option>
+                <option value="external">External Listing</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="event-organizer-name"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+              >
+                Organizer Name (Optional)
+              </label>
+              <input
+                id="event-organizer-name"
+                type="text"
+                value={values.organizer_name}
+                onChange={(e) => updateField("organizer_name", e.target.value)}
+                placeholder="e.g. StagePass Originals"
+                className={inputBaseClass}
+              />
+              {fieldErrors.organizer_name && (
+                <p className="mt-1 text-xs text-status-danger">
+                  {fieldErrors.organizer_name}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="event-external-ticket-url"
+              className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+            >
+              External Ticket URL (Optional)
+            </label>
+            <input
+              id="event-external-ticket-url"
+              type="url"
+              value={values.external_ticket_url}
+              onChange={(e) =>
+                updateField("external_ticket_url", e.target.value)
+              }
+              placeholder="https://partner.example.com/tickets/..."
+              className={inputBaseClass}
+            />
+            {fieldErrors.external_ticket_url && (
+              <p className="mt-1 text-xs text-status-danger">
+                {fieldErrors.external_ticket_url}
               </p>
             )}
           </div>

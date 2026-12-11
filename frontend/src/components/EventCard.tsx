@@ -49,6 +49,7 @@ export function EventCard({ event }: EventCardProps) {
 
   const showThumbnail = Boolean(event.thumbnail_url) && !imgError;
   const isMovie = event.media_type === "movie";
+  const isExternal = event.booking_mode === "external";
 
   return (
     <Link
@@ -64,8 +65,9 @@ export function EventCard({ event }: EventCardProps) {
           <img
             src={event.thumbnail_url ?? undefined}
             alt={event.name}
+            loading="lazy"
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
         )}
 
@@ -88,6 +90,15 @@ export function EventCard({ event }: EventCardProps) {
                 }`}
               >
                 {isMovie ? "Movie" : "Live"}
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-sm ${
+                  isExternal
+                    ? "border-sky-400/35 bg-sky-500/20 text-sky-200"
+                    : "border-white/20 bg-black/50 text-ink-secondary"
+                }`}
+              >
+                {isExternal ? "External Listing" : "Direct Booking"}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -138,11 +149,17 @@ export function EventCard({ event }: EventCardProps) {
             </span>
           </div>
 
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${status.badgeClass}`}
-          >
-            {status.label}
-          </span>
+          {isExternal ? (
+            <span className="inline-flex items-center rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-300">
+              Partner Site
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${status.badgeClass}`}
+            >
+              {status.label}
+            </span>
+          )}
         </div>
       </div>
     </Link>
