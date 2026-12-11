@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
@@ -41,6 +41,9 @@ def list_events(
     date_to: datetime | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
+    city: str | None = None,
+    media_type: Literal["event", "movie"] | None = None,
+    featured: bool | None = None,
 ) -> list[Event]:
     """List events with optional search and filtering."""
     return event_service.list_events(
@@ -51,6 +54,9 @@ def list_events(
         date_to=date_to,
         min_price=min_price,
         max_price=max_price,
+        city=city,
+        media_type=media_type,
+        featured=featured,
     )
 
 

@@ -30,6 +30,8 @@ class EventCreate(BaseModel):
     thumbnail_url: str | None = None
     video_url: str | None = None
     media_type: Literal["event", "movie"] = "event"
+    city: str = Field(default="Delhi NCR", min_length=1, max_length=100)
+    is_featured: bool = False
 
     @field_validator("thumbnail_url", "video_url")
     @classmethod
@@ -50,6 +52,8 @@ class EventUpdate(BaseModel):
     thumbnail_url: str | None = None
     video_url: str | None = None
     media_type: Literal["event", "movie"] | None = None
+    city: str | None = Field(default=None, min_length=1, max_length=100)
+    is_featured: bool | None = None
 
     @field_validator("thumbnail_url", "video_url")
     @classmethod
@@ -73,5 +77,9 @@ class EventResponse(BaseModel):
     thumbnail_url: str | None = None
     video_url: str | None = None
     media_type: Literal["event", "movie"] = "event"
+    city: str = "Delhi NCR"
+    is_featured: bool = False
+    external_source: str = "manual"
+    external_id: str | None = None
     created_at: datetime
     updated_at: datetime

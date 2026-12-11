@@ -31,6 +31,8 @@ def create_event(db: Session, payload: EventCreate) -> Event:
         thumbnail_url=payload.thumbnail_url,
         video_url=payload.video_url,
         media_type=payload.media_type,
+        city=payload.city,
+        is_featured=payload.is_featured,
     )
     db.add(event)
     try:
@@ -54,8 +56,11 @@ def list_events(
     date_to: datetime | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
+    city: str | None = None,
+    media_type: str | None = None,
+    featured: bool | None = None,
 ) -> list[Event]:
-    """List events with optional search, category, date range, and price range filters."""
+    """List events with optional search, category, city, media_type, featured, date, and price filters."""
     stmt = select(Event)
 
     if search:
@@ -71,6 +76,12 @@ def list_events(
         stmt = stmt.where(Event.ticket_price >= min_price)
     if max_price is not None:
         stmt = stmt.where(Event.ticket_price <= max_price)
+    if city:
+        stmt = stmt.where(Event.city.ilike(city))
+    if media_type:
+        stmt = stmt.where(Event.media_type == media_type)
+    if featured is not None:
+        stmt = stmt.where(Event.is_featured == featured)
 
     stmt = stmt.order_by(Event.date_time.asc())
     return list(db.scalars(stmt).all())

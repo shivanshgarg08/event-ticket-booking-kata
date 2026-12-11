@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.routes.admin_sync import router as admin_sync_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.bookings import router as bookings_router
 from app.api.routes.events import router as events_router
@@ -25,6 +26,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api/auth")
 app.include_router(events_router, prefix="/api/events")
 app.include_router(bookings_router, prefix="/api/bookings")
+app.include_router(admin_sync_router, prefix="/api/admin/sync")
 
 
 @app.get("/api/health")

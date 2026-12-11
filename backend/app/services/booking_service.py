@@ -58,14 +58,21 @@ def create_booking(
     return loaded
 
 
-def list_user_bookings(db: Session, *, user_id: uuid.UUID) -> list[Booking]:
-    """Return all bookings for the given user ordered newest-first."""
+def list_user_bookings(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    status: str | None = None,
+) -> list[Booking]:
+    """Return bookings for the given user ordered newest-first, optionally filtered by status."""
     stmt = (
         select(Booking)
         .options(joinedload(Booking.event))
         .where(Booking.user_id == user_id)
-        .order_by(Booking.booked_at.desc())
     )
+    if status is not None:
+        stmt = stmt.where(Booking.status == status)
+    stmt = stmt.order_by(Booking.booked_at.desc())
     return list(db.scalars(stmt).all())
 
 

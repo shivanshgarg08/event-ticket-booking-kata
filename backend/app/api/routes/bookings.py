@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -18,9 +18,10 @@ router = APIRouter(tags=["bookings"])
 def list_bookings(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[User, Depends(get_current_user)],
+    status: Literal["confirmed", "cancelled"] | None = None,
 ) -> list[Booking]:
-    """List bookings for the authenticated user."""
-    return booking_service.list_user_bookings(db, user_id=current_user.id)
+    """List bookings for the authenticated user, optionally filtered by status."""
+    return booking_service.list_user_bookings(db, user_id=current_user.id, status=status)
 
 
 @router.get("/{booking_id}", response_model=BookingResponse)

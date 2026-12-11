@@ -2,7 +2,18 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +28,13 @@ class Event(Base):
         CheckConstraint("ticket_price >= 0", name="ck_events_ticket_price_non_negative"),
         CheckConstraint("seats_available >= 0", name="ck_events_seats_available_non_negative"),
         CheckConstraint("media_type IN ('event', 'movie')", name="ck_events_media_type_valid"),
+        Index(
+            "uq_events_external_source_external_id",
+            "external_source",
+            "external_id",
+            unique=True,
+            postgresql_where=text("external_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -47,6 +65,29 @@ class Event(Base):
         nullable=False,
         default="event",
         server_default="event",
+    )
+    city: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+        default="Delhi NCR",
+        server_default="Delhi NCR",
+        index=True,
+    )
+    is_featured: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
+    external_source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="manual",
+        server_default="manual",
+    )
+    external_id: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
