@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, bookingsApi, eventsApi } from "../lib/api";
-import { formatDateTime, formatPrice } from "../lib/format";
+import { formatDateTime, formatPrice, getCategoryGradient } from "../lib/format";
 import type { Booking, Event } from "../types/api";
 
 function BookingsSkeleton() {
@@ -30,6 +30,7 @@ export function MyBookingsPage() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [failedThumbnails, setFailedThumbnails] = useState<Record<string, boolean>>({});
 
   const fetchBookings = useCallback(async () => {
     setIsLoading(true);
@@ -160,6 +161,20 @@ export function MyBookingsPage() {
           <div className="space-y-4">
             {bookings.map((booking) => {
               const linkedEvent = eventsById[booking.event_id];
+              const eventTitle =
+                booking.event_title ??
+                linkedEvent?.name ??
+                `Event ${booking.event_id.slice(0, 8)}`;
+              const eventVenue = booking.event_venue ?? linkedEvent?.venue;
+              const eventDate = booking.event_date ?? linkedEvent?.date_time;
+              const thumbnailUrl =
+                booking.event_thumbnail_url ?? linkedEvent?.thumbnail_url ?? null;
+              const showThumb =
+                Boolean(thumbnailUrl) && !failedThumbnails[booking.id];
+              const fallbackGradient = getCategoryGradient(
+                linkedEvent?.category ?? "music"
+              );
+
               const isConfirmed = booking.status === "confirmed";
               const isConfirming = confirmingId === booking.id;
               const isCancelling = cancellingId === booking.id;
@@ -168,93 +183,140 @@ export function MyBookingsPage() {
                 <article
                   key={booking.id}
                   data-testid={`booking-row-${booking.id}`}
-                  className="rounded-2xl border border-border-subtle bg-surface-1 p-5 sm:p-6"
+                  className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 p-5 sm:p-6"
                 >
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <Link
-                          to={`/events/${booking.event_id}`}
-                          className="text-lg font-semibold text-ink-primary hover:text-accent transition-colors"
-                        >
-                          {linkedEvent
-                            ? linkedEvent.name
-                            : `Event ${booking.event_id.slice(0, 8)}`}
-                        </Link>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                            isConfirmed
-                              ? "border-status-success/30 bg-status-success/15 text-status-success"
-                              : "border-border-strong bg-surface-3 text-ink-secondary"
-                          }`}
-                        >
-                          {booking.status}
-                        </span>
-                      </div>
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                      <Link
+                        to={`/events/${booking.event_id}`}
+                        className={`relative block aspect-video w-full shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-gradient-to-br ${fallbackGradient} sm:w-40`}
+                      >
+                        {showThumb ? (
+                          <img
+                            src={thumbnailUrl ?? undefined}
+                            alt={eventTitle}
+                            onError={() =>
+                              setFailedThumbnails((prev) => ({
+                                ...prev,
+                                [booking.id]: true,
+                              }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div
+                            aria-hidden="true"
+                            className="flex h-full w-full items-center justify-center p-3 text-center"
+                          >
+                            <span className="text-[11px] font-semibold uppercase tracking-widest text-ink-primary/70">
+                              StagePass
+                            </span>
+                          </div>
+                        )}
+                      </Link>
 
-                      {linkedEvent && (
-                        <p className="text-sm text-ink-secondary">
-                          {linkedEvent.venue} ·{" "}
-                          {formatDateTime(linkedEvent.date_time)}
-                        </p>
-                      )}
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <Link
+                            to={`/events/${booking.event_id}`}
+                            className="text-lg font-semibold text-ink-primary transition-colors hover:text-accent"
+                          >
+                            {eventTitle}
+                          </Link>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                              isConfirmed
+                                ? "border-status-success/30 bg-status-success/15 text-status-success"
+                                : "border-border-strong bg-surface-3 text-ink-secondary"
+                            }`}
+                          >
+                            {booking.status}
+                          </span>
+                        </div>
 
-                      <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-xs text-ink-muted tabular-nums-data">
-                        <span>
-                          Seats:{" "}
-                          <strong className="font-semibold text-ink-primary">
-                            {booking.tickets}
-                          </strong>
-                        </span>
-                        <span>
-                          Total:{" "}
-                          <strong className="font-semibold text-ink-primary">
-                            {formatPrice(booking.total_price)}
-                          </strong>
-                        </span>
-                        <span>Booked: {formatDateTime(booking.booked_at)}</span>
+                        {(eventVenue || eventDate) && (
+                          <p className="text-sm text-ink-secondary">
+                            {[
+                              eventVenue,
+                              eventDate ? formatDateTime(eventDate) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-xs text-ink-muted tabular-nums-data">
+                          <span>
+                            Ref:{" "}
+                            <strong className="font-mono font-semibold text-ink-secondary">
+                              #{booking.id.slice(0, 8).toUpperCase()}
+                            </strong>
+                          </span>
+                          <span>
+                            Seats:{" "}
+                            <strong className="font-semibold text-ink-primary">
+                              {booking.tickets}
+                            </strong>
+                          </span>
+                          <span>
+                            Total:{" "}
+                            <strong className="font-semibold text-ink-primary">
+                              {formatPrice(booking.total_price)}
+                            </strong>
+                          </span>
+                          <span>Booked: {formatDateTime(booking.booked_at)}</span>
+                        </div>
                       </div>
                     </div>
 
-                    {isConfirmed && (
-                      <div className="flex shrink-0 items-center gap-2">
-                        {isConfirming ? (
-                          <>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <Link
+                        to={`/events/${booking.event_id}`}
+                        className="rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
+                      >
+                        View Event
+                      </Link>
+
+                      {isConfirmed && (
+                        <>
+                          {isConfirming ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isCancelling}
+                                onClick={() =>
+                                  void handleConfirmCancel(booking.id)
+                                }
+                                className="rounded-xl bg-status-danger px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                              >
+                                {isCancelling
+                                  ? "Cancelling..."
+                                  : "Confirm Cancel"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isCancelling}
+                                onClick={() => setConfirmingId(null)}
+                                className="rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary hover:bg-surface-3 disabled:opacity-50"
+                              >
+                                Keep Booking
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              disabled={isCancelling}
-                              onClick={() =>
-                                void handleConfirmCancel(booking.id)
-                              }
-                              className="rounded-xl bg-status-danger px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                              onClick={() => {
+                                setCancelError(null);
+                                setConfirmingId(booking.id);
+                              }}
+                              className="rounded-xl border border-status-danger/40 bg-status-danger/10 px-3.5 py-2 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20"
                             >
-                              {isCancelling
-                                ? "Cancelling..."
-                                : "Confirm Cancel"}
+                              Cancel Booking
                             </button>
-                            <button
-                              type="button"
-                              disabled={isCancelling}
-                              onClick={() => setConfirmingId(null)}
-                              className="rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2 text-xs font-medium text-ink-primary hover:bg-surface-3 disabled:opacity-50"
-                            >
-                              Keep Booking
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCancelError(null);
-                              setConfirmingId(booking.id);
-                            }}
-                            className="rounded-xl border border-status-danger/40 bg-status-danger/10 px-3.5 py-2 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20"
-                          >
-                            Cancel Booking
-                          </button>
-                        )}
-                      </div>
-                    )}
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 </article>
               );

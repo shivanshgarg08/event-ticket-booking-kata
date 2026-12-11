@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
-import type { Event, EventCreateRequest } from "../types/api";
+import type { Event, EventCreateRequest, MediaType } from "../types/api";
 
 export interface EventFormModalProps {
   isOpen: boolean;
@@ -18,9 +18,21 @@ interface FormValues {
   date_time: string;
   ticket_price: string;
   seats_available: string;
+  media_type: MediaType;
+  thumbnail_url: string;
+  video_url: string;
 }
 
 type FieldErrors = Partial<Record<keyof FormValues, string>>;
+
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 function toDateTimeLocalValue(isoString: string): string {
   const date = new Date(isoString);
@@ -41,6 +53,9 @@ function getInitialValues(event: Event | null): FormValues {
       date_time: "",
       ticket_price: "",
       seats_available: "",
+      media_type: "event",
+      thumbnail_url: "",
+      video_url: "",
     };
   }
   return {
@@ -51,6 +66,9 @@ function getInitialValues(event: Event | null): FormValues {
     date_time: toDateTimeLocalValue(event.date_time),
     ticket_price: String(event.ticket_price),
     seats_available: String(event.seats_available),
+    media_type: event.media_type ?? "event",
+    thumbnail_url: event.thumbnail_url ?? "",
+    video_url: event.video_url ?? "",
   };
 }
 
@@ -111,6 +129,16 @@ function validateForm(values: FormValues): FieldErrors {
     errors.seats_available = "Seats available must be a whole number (0 or more).";
   }
 
+  const trimmedThumb = values.thumbnail_url.trim();
+  if (trimmedThumb && !isValidHttpUrl(trimmedThumb)) {
+    errors.thumbnail_url = "Thumbnail URL must be a valid http:// or https:// URL.";
+  }
+
+  const trimmedVideo = values.video_url.trim();
+  if (trimmedVideo && !isValidHttpUrl(trimmedVideo)) {
+    errors.video_url = "Video URL must be a valid http:// or https:// URL.";
+  }
+
   return errors;
 }
 
@@ -126,6 +154,7 @@ export function EventFormModal({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [previewError, setPreviewError] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -133,6 +162,7 @@ export function EventFormModal({
       setFieldErrors({});
       setServerError(null);
       setIsSubmitting(false);
+      setPreviewError(false);
     }
   }, [isOpen, event]);
 
@@ -151,6 +181,9 @@ export function EventFormModal({
 
   const updateField = (field: keyof FormValues, value: string) => {
     setValues((prev) => ({ ...prev, [field]: value }));
+    if (field === "thumbnail_url") {
+      setPreviewError(false);
+    }
     if (fieldErrors[field]) {
       setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
     }
@@ -175,6 +208,9 @@ export function EventFormModal({
       date_time: new Date(values.date_time).toISOString(),
       ticket_price: Number(values.ticket_price).toFixed(2),
       seats_available: Number(values.seats_available),
+      media_type: values.media_type,
+      thumbnail_url: values.thumbnail_url.trim() || null,
+      video_url: values.video_url.trim() || null,
     };
 
     setIsSubmitting(true);
@@ -204,7 +240,7 @@ export function EventFormModal({
       aria-modal="true"
       aria-labelledby="event-form-modal-title"
     >
-      <div className="w-full max-w-xl rounded-2xl border border-border-subtle bg-surface-1 shadow-2xl">
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-border-subtle bg-surface-1 shadow-2xl">
         <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
           <div>
             <h2
@@ -408,6 +444,101 @@ export function EventFormModal({
                 </p>
               )}
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label
+                htmlFor="event-media-type"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+              >
+                Media Type
+              </label>
+              <select
+                id="event-media-type"
+                value={values.media_type}
+                onChange={(e) =>
+                  updateField("media_type", e.target.value as MediaType)
+                }
+                className={inputBaseClass}
+              >
+                <option value="event">Event</option>
+                <option value="movie">Movie</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label
+                htmlFor="event-thumbnail-url"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+              >
+                Thumbnail URL (Optional)
+              </label>
+              <input
+                id="event-thumbnail-url"
+                type="url"
+                value={values.thumbnail_url}
+                onChange={(e) => updateField("thumbnail_url", e.target.value)}
+                placeholder="https://images.example.com/poster.jpg"
+                className={inputBaseClass}
+              />
+              {fieldErrors.thumbnail_url && (
+                <p className="mt-1 text-xs text-status-danger">
+                  {fieldErrors.thumbnail_url}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {values.thumbnail_url.trim() && isValidHttpUrl(values.thumbnail_url.trim()) && (
+            <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-2 p-2.5">
+              <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-surface-3">
+                {!previewError ? (
+                  <img
+                    src={values.thumbnail_url.trim()}
+                    alt="Thumbnail preview"
+                    onError={() => setPreviewError(true)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[10px] text-ink-muted">
+                    Unavailable
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink-primary">
+                  Thumbnail Preview
+                </p>
+                <p className="truncate text-[11px] text-ink-muted">
+                  {previewError
+                    ? "Could not load image preview from URL."
+                    : "Poster image loaded."}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label
+              htmlFor="event-video-url"
+              className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+            >
+              Video / Trailer URL (Optional)
+            </label>
+            <input
+              id="event-video-url"
+              type="url"
+              value={values.video_url}
+              onChange={(e) => updateField("video_url", e.target.value)}
+              placeholder="https://www.youtube.com/watch?v=... or .mp4"
+              className={inputBaseClass}
+            />
+            {fieldErrors.video_url && (
+              <p className="mt-1 text-xs text-status-danger">
+                {fieldErrors.video_url}
+              </p>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-3 border-t border-border-subtle pt-4">

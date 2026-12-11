@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { EventFormModal } from "../components/EventFormModal";
 import { ApiError, eventsApi } from "../lib/api";
 import { formatEventDate, formatEventTime, formatPrice } from "../lib/format";
-import type { Event, EventCreateRequest } from "../types/api";
+import type { AdminEventBooking, Event, EventCreateRequest } from "../types/api";
 
 interface KpiSummary {
   totalEvents: number;
@@ -75,6 +75,11 @@ export function AdminDashboardPage() {
   const [deletingEvent, setDeletingEvent] = useState<Event | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const [bookingsEvent, setBookingsEvent] = useState<Event | null>(null);
+  const [eventBookings, setEventBookings] = useState<AdminEventBooking[]>([]);
+  const [isBookingsLoading, setIsBookingsLoading] = useState(false);
+  const [bookingsError, setBookingsError] = useState<string | null>(null);
+
   const loadEvents = useCallback(async () => {
     setIsLoading(true);
     setPageError(null);
@@ -115,6 +120,42 @@ export function AdminDashboardPage() {
     setIsFormOpen(false);
     setEditingEvent(null);
   };
+
+  const openBookingsModal = useCallback(async (ev: Event) => {
+    setBookingsEvent(ev);
+    setEventBookings([]);
+    setBookingsError(null);
+    setIsBookingsLoading(true);
+    try {
+      const data = await eventsApi.getEventBookings(ev.id);
+      setEventBookings(data);
+    } catch (err) {
+      setBookingsError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Failed to load event bookings."
+      );
+    } finally {
+      setIsBookingsLoading(false);
+    }
+  }, []);
+
+  const closeBookingsModal = useCallback(() => {
+    setBookingsEvent(null);
+    setEventBookings([]);
+    setBookingsError(null);
+  }, []);
+
+  useEffect(() => {
+    if (!bookingsEvent) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeBookingsModal();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [bookingsEvent, closeBookingsModal]);
 
   const handleFormSubmit = async (payload: EventCreateRequest) => {
     if (editingEvent) {
@@ -389,6 +430,14 @@ export function AdminDashboardPage() {
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
+                            onClick={() => void openBookingsModal(ev)}
+                            aria-label={`View bookings for ${ev.name}`}
+                            className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
+                          >
+                            View Bookings
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openEditModal(ev)}
                             aria-label={`Edit ${ev.name}`}
                             className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
@@ -421,6 +470,149 @@ export function AdminDashboardPage() {
         onClose={closeFormModal}
         onSubmit={handleFormSubmit}
       />
+
+      {/* Per-Event Bookings Modal */}
+      {bookingsEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="event-bookings-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              closeBookingsModal();
+            }
+          }}
+        >
+          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-accent">
+                  Attendee Bookings
+                </p>
+                <h2
+                  id="event-bookings-modal-title"
+                  className="mt-0.5 text-lg font-semibold text-ink-primary"
+                >
+                  {bookingsEvent.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeBookingsModal}
+                aria-label="Close bookings modal"
+                className="rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink-primary"
+              >
+                <svg
+                  className="h-5 w-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {isBookingsLoading ? (
+                <div className="space-y-3" aria-label="Loading event bookings">
+                  {[1, 2, 3].map((row) => (
+                    <div
+                      key={row}
+                      className="h-12 animate-pulse rounded-xl bg-surface-2"
+                    />
+                  ))}
+                </div>
+              ) : bookingsError ? (
+                <div
+                  role="alert"
+                  className="flex flex-col items-start justify-between gap-3 rounded-xl border border-status-danger/40 bg-status-danger/10 p-4 text-sm text-status-danger sm:flex-row sm:items-center"
+                >
+                  <span>{bookingsError}</span>
+                  <button
+                    type="button"
+                    onClick={() => void openBookingsModal(bookingsEvent)}
+                    className="rounded-lg border border-status-danger/40 px-3 py-1.5 text-xs font-semibold hover:bg-status-danger/20"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : eventBookings.length === 0 ? (
+                <div className="rounded-xl border border-border-subtle bg-surface-2/60 p-10 text-center">
+                  <p className="text-sm font-medium text-ink-primary">
+                    No bookings for this event yet.
+                  </p>
+                  <p className="mt-1 text-xs text-ink-secondary">
+                    Attendee reservations will appear here once tickets are booked.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-border-subtle">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-border-subtle bg-surface-2/70 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                        <th scope="col" className="px-4 py-3">
+                          Attendee
+                        </th>
+                        <th scope="col" className="px-4 py-3">
+                          Email
+                        </th>
+                        <th scope="col" className="px-4 py-3 text-right">
+                          Seats
+                        </th>
+                        <th scope="col" className="px-4 py-3 text-right">
+                          Total Paid
+                        </th>
+                        <th scope="col" className="px-4 py-3 text-right">
+                          Status
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-subtle">
+                      {eventBookings.map((bk) => {
+                        const isConfirmed = bk.status === "confirmed";
+                        return (
+                          <tr
+                            key={bk.id}
+                            className="transition-colors hover:bg-surface-2/40"
+                          >
+                            <td className="px-4 py-3 font-medium text-ink-primary">
+                              {bk.user_full_name}
+                            </td>
+                            <td className="px-4 py-3 text-ink-secondary">
+                              {bk.user_email}
+                            </td>
+                            <td className="px-4 py-3 text-right font-medium text-ink-primary tabular-nums-data">
+                              {bk.num_seats ?? bk.tickets}
+                            </td>
+                            <td className="px-4 py-3 text-right font-medium text-ink-primary tabular-nums-data">
+                              {formatPrice(bk.total_price)}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <span
+                                className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                                  isConfirmed
+                                    ? "border-status-success/30 bg-status-success/15 text-status-success"
+                                    : "border-border-strong bg-surface-3 text-ink-secondary"
+                                }`}
+                              >
+                                {bk.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal */}
       {deletingEvent && (

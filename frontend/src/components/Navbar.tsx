@@ -53,7 +53,7 @@ export function Navbar() {
             </NavLink>
             {user && (
               <NavLink to="/bookings" className={navLinkClass}>
-                My Bookings
+                View Bookings
               </NavLink>
             )}
             {isAdmin && (
@@ -183,7 +183,7 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={navLinkClass}
               >
-                My Bookings
+                View Bookings
               </NavLink>
             )}
             {isAdmin && (

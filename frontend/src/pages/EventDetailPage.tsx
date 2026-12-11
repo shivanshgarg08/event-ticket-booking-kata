@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
+import { VideoPreviewModal } from "../components/VideoPreviewModal";
 import { useAuth } from "../context/AuthContext";
 import { ApiError, eventsApi } from "../lib/api";
 import {
@@ -41,6 +42,8 @@ export function EventDetailPage() {
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(
     null
   );
+  const [heroImgError, setHeroImgError] = useState<boolean>(false);
+  const [isTrailerOpen, setIsTrailerOpen] = useState<boolean>(false);
 
   const loadEvent = useCallback(async (eventId: string) => {
     setIsLoading(true);
@@ -48,6 +51,7 @@ export function EventDetailPage() {
     try {
       const data = await eventsApi.get(eventId);
       setEvent(data);
+      setHeroImgError(false);
       setTickets((prev) => {
         const maxSelectable = Math.min(10, data.seats_available);
         if (maxSelectable <= 0) return 1;
@@ -172,6 +176,7 @@ export function EventDetailPage() {
   const isSoldOut = event.seats_available === 0;
   const totalAmount = tickets * Number(event.ticket_price);
   const gradient = getCategoryGradient(event.category);
+  const showHeroImage = Boolean(event.thumbnail_url) && !heroImgError;
 
   return (
     <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
@@ -185,46 +190,91 @@ export function EventDetailPage() {
         </Link>
       </div>
 
+      {/* Full-width Dark Editorial Hero Banner */}
+      <div
+        className={`relative mb-8 overflow-hidden rounded-2xl border border-border-subtle bg-gradient-to-br ${gradient}`}
+      >
+        {showHeroImage && (
+          <img
+            src={event.thumbnail_url ?? undefined}
+            alt={event.name}
+            onError={() => setHeroImgError(true)}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/60 to-black/35"
+        />
+
+        <div className="relative z-10 flex min-h-[240px] flex-col justify-between p-6 sm:min-h-[300px] sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="rounded-full border border-white/15 bg-black/50 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-ink-primary backdrop-blur-sm">
+                {event.category}
+              </span>
+              {event.media_type === "movie" && (
+                <span className="rounded-full border border-accent/40 bg-accent/20 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-primary backdrop-blur-sm">
+                  Movie
+                </span>
+              )}
+            </div>
+            <span className="rounded-md bg-black/45 px-2.5 py-1 font-mono text-xs text-ink-secondary backdrop-blur-sm">
+              {event.event_code}
+            </span>
+          </div>
+
+          <div className="mt-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-ink-primary sm:text-4xl">
+                {event.name}
+              </h1>
+
+              <div className="mt-4 flex flex-wrap gap-3 text-sm text-ink-primary/90">
+                <div className="rounded-xl border border-white/15 bg-black/45 px-3.5 py-2 backdrop-blur-sm">
+                  <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
+                    Date &amp; Time
+                  </span>
+                  <span className="font-medium">
+                    {formatEventDate(event.date_time)}
+                    {formatEventTime(event.date_time)
+                      ? ` · ${formatEventTime(event.date_time)}`
+                      : ""}
+                  </span>
+                </div>
+                <div className="rounded-xl border border-white/15 bg-black/45 px-3.5 py-2 backdrop-blur-sm">
+                  <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
+                    Venue
+                  </span>
+                  <span className="font-medium">{event.venue}</span>
+                </div>
+              </div>
+            </div>
+
+            {event.video_url && (
+              <button
+                type="button"
+                onClick={() => setIsTrailerOpen(true)}
+                className="inline-flex shrink-0 items-center gap-2 self-start rounded-xl border border-white/20 bg-accent px-5 py-3 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-accent-hover sm:self-end"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                Watch Trailer / Preview
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left Column: Event Metadata */}
         <div className="space-y-6 lg:col-span-7">
-          <div
-            className={`overflow-hidden rounded-2xl border border-border-subtle bg-gradient-to-br ${gradient} p-6 sm:p-8`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="rounded-full border border-white/15 bg-black/35 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-ink-primary">
-                {event.category}
-              </span>
-              <span className="font-mono text-xs text-ink-secondary">
-                {event.event_code}
-              </span>
-            </div>
-
-            <h1 className="mt-5 text-2xl font-bold tracking-tight text-ink-primary sm:text-4xl">
-              {event.name}
-            </h1>
-
-            <div className="mt-5 flex flex-wrap gap-4 text-sm text-ink-primary/90">
-              <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2">
-                <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
-                  Date & Time
-                </span>
-                <span className="font-medium">
-                  {formatEventDate(event.date_time)}
-                  {formatEventTime(event.date_time)
-                    ? ` · ${formatEventTime(event.date_time)}`
-                    : ""}
-                </span>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2">
-                <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
-                  Venue
-                </span>
-                <span className="font-medium">{event.venue}</span>
-              </div>
-            </div>
-          </div>
-
           <div className="rounded-2xl border border-border-subtle bg-surface-1 p-6">
             <h2 className="text-base font-semibold text-ink-primary">
               Event Details
@@ -412,6 +462,13 @@ export function EventDetailPage() {
           </div>
         </div>
       </div>
+
+      <VideoPreviewModal
+        isOpen={isTrailerOpen}
+        videoUrl={event.video_url}
+        title={event.name}
+        onClose={() => setIsTrailerOpen(false)}
+      />
     </section>
   );
 }

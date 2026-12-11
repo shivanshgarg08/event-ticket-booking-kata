@@ -109,9 +109,44 @@ describe("MyBookingsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /confirm cancel/i }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
+    expect(
+      alert
+    ).toHaveTextContent(
       /cancellation conflict: booking is already cancelled/i
     );
     expect(screen.getByText("cancelled")).toBeInTheDocument();
+  });
+
+  it("displays enriched event metadata, thumbnail, ticket reference, and View Event link", async () => {
+    vi.mocked(apiModule.bookingsApi.list).mockResolvedValueOnce([
+      {
+        id: "bk-99887766",
+        user_id: "u-1",
+        event_id: "ev-9",
+        tickets: 3,
+        total_price: "225.00",
+        status: "confirmed",
+        booked_at: "2026-10-05T12:00:00Z",
+        event_title: "Dune Part Three IMAX",
+        event_venue: "AMC Lincoln Square",
+        event_date: "2026-12-18T19:30:00Z",
+        event_thumbnail_url: "https://images.example.com/dune.jpg",
+      },
+    ]);
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce([]);
+
+    renderMyBookings();
+
+    expect(
+      await screen.findByText("Dune Part Three IMAX")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/AMC Lincoln Square/i)).toBeInTheDocument();
+    expect(screen.getByText("#BK-99887")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Dune Part Three IMAX" })
+    ).toHaveAttribute("src", "https://images.example.com/dune.jpg");
+    expect(
+      screen.getByRole("link", { name: /view event/i })
+    ).toHaveAttribute("href", "/events/ev-9");
   });
 });

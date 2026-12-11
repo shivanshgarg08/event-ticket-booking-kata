@@ -24,6 +24,8 @@ export interface TokenResponse {
   token_type: string;
 }
 
+export type MediaType = "event" | "movie";
+
 export interface Event {
   id: string;
   event_code: string;
@@ -33,6 +35,9 @@ export interface Event {
   date_time: string;
   ticket_price: string;
   seats_available: number;
+  thumbnail_url?: string | null;
+  video_url?: string | null;
+  media_type?: MediaType;
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +59,9 @@ export interface EventCreateRequest {
   date_time: string;
   ticket_price: number | string;
   seats_available: number;
+  thumbnail_url?: string | null;
+  video_url?: string | null;
+  media_type?: MediaType;
 }
 
 export type EventUpdateRequest = Partial<EventCreateRequest>;
@@ -68,6 +76,16 @@ export interface Booking {
   total_price: string;
   status: BookingStatus | string;
   booked_at: string;
+  event_title?: string;
+  event_venue?: string;
+  event_date?: string;
+  event_thumbnail_url?: string | null;
+}
+
+export interface AdminEventBooking extends Booking {
+  user_email: string;
+  user_full_name: string;
+  num_seats?: number;
 }
 
 export interface ApiValidationErrorItem {

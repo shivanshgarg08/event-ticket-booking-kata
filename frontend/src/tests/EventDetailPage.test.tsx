@@ -150,4 +150,37 @@ describe("EventDetailPage", () => {
       expect(screen.getByTestId("seats-available")).toHaveTextContent("1");
     });
   });
+
+  it("renders hero thumbnail and opens VideoPreviewModal when Watch Trailer / Preview is clicked", async () => {
+    vi.mocked(apiModule.eventsApi.get).mockResolvedValueOnce({
+      ...SAMPLE_EVENT,
+      thumbnail_url: "https://images.example.com/hero.jpg",
+      video_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      media_type: "movie",
+    });
+
+    renderEventDetail();
+
+    expect(
+      await screen.findByRole("heading", { name: "Midnight Synthwave Live" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Midnight Synthwave Live" })
+    ).toHaveAttribute("src", "https://images.example.com/hero.jpg");
+
+    const trailerBtn = screen.getByRole("button", {
+      name: /watch trailer \/ preview/i,
+    });
+    fireEvent.click(trailerBtn);
+
+    const dialog = screen.getByRole("dialog");
+    const iframe = dialog.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe?.getAttribute("src")).toContain(
+      "https://www.youtube.com/embed/dQw4w9WgXcQ"
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

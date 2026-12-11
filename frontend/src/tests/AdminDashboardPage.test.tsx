@@ -15,6 +15,7 @@ vi.mock("../lib/api", async (importOriginal) => {
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+      getEventBookings: vi.fn(),
     },
   };
 });
@@ -297,5 +298,123 @@ describe("AdminDashboardPage", () => {
 
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("Event code already exists");
+  });
+
+  it("opens per-event bookings modal and renders attendee rows or empty state", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce(SAMPLE_EVENTS);
+    vi.mocked(apiModule.eventsApi.getEventBookings)
+      .mockResolvedValueOnce([
+        {
+          id: "bk-1",
+          user_id: "u-1",
+          event_id: "ev-1",
+          tickets: 2,
+          num_seats: 2,
+          total_price: "100.00",
+          status: "confirmed",
+          booked_at: "2026-10-05T12:00:00Z",
+          user_full_name: "Alice Johnson",
+          user_email: "alice@example.com",
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    renderAdminDashboard();
+
+    await screen.findByText("Midnight Synthwave Live");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "View bookings for Midnight Synthwave Live",
+      })
+    );
+
+    const modal = await screen.findByRole("dialog");
+    expect(apiModule.eventsApi.getEventBookings).toHaveBeenCalledWith("ev-1");
+    expect(await within(modal).findByText("Alice Johnson")).toBeInTheDocument();
+    expect(within(modal).getByText("alice@example.com")).toBeInTheDocument();
+    expect(within(modal).getByText("$100.00")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(modal).getByRole("button", { name: /close bookings modal/i })
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "View bookings for Late Night Comedy Jam",
+      })
+    );
+
+    const emptyModal = await screen.findByRole("dialog");
+    expect(
+      await within(emptyModal).findByText(/no bookings for this event yet/i)
+    ).toBeInTheDocument();
+  });
+
+  it("submits optional thumbnail_url, video_url, and media_type from EventFormModal", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce([]);
+    vi.mocked(apiModule.eventsApi.create).mockResolvedValueOnce({
+      ...SAMPLE_EVENTS[0],
+      id: "ev-5",
+      media_type: "movie",
+      thumbnail_url: "https://images.example.com/poster.jpg",
+      video_url: "https://youtu.be/dQw4w9WgXcQ",
+    });
+
+    renderAdminDashboard();
+
+    await screen.findByText(/no events in inventory yet/i);
+    fireEvent.click(screen.getAllByRole("button", { name: /create event/i })[0]);
+
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/event code/i), {
+      target: { value: "MOV-500" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/category/i), {
+      target: { value: "Arts" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/event name/i), {
+      target: { value: "Indie Film Premiere" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/venue/i), {
+      target: { value: "Alamo Drafthouse" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/date & time/i), {
+      target: { value: "2026-12-20T20:00" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+      target: { value: "18" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/seats available/i), {
+      target: { value: "80" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/media type/i), {
+      target: { value: "movie" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/thumbnail url/i), {
+      target: { value: "https://images.example.com/poster.jpg" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/video \/ trailer url/i), {
+      target: { value: "https://youtu.be/dQw4w9WgXcQ" },
+    });
+
+    expect(
+      within(dialog).getByRole("img", { name: "Thumbnail preview" })
+    ).toHaveAttribute("src", "https://images.example.com/poster.jpg");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /create event/i })
+    );
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          media_type: "movie",
+          thumbnail_url: "https://images.example.com/poster.jpg",
+          video_url: "https://youtu.be/dQw4w9WgXcQ",
+        })
+      );
+    });
   });
 });

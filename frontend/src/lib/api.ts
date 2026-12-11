@@ -1,4 +1,5 @@
 import type {
+  AdminEventBooking,
   ApiValidationErrorItem,
   Booking,
   Event,
@@ -219,10 +220,21 @@ export const eventsApi = {
     apiClient.delete<void>(`/api/events/${eventId}`),
   book: (eventId: string, tickets: number) =>
     apiClient.post<Booking>(`/api/events/${eventId}/book`, { tickets }),
+  getBookings: (eventId: string) =>
+    apiClient.get<AdminEventBooking[]>(`/api/events/${eventId}/bookings`),
+  getEventBookings: (eventId: string) =>
+    apiClient.get<AdminEventBooking[]>(`/api/events/${eventId}/bookings`),
 };
 
 export const bookingsApi = {
   list: () => apiClient.get<Booking[]>("/api/bookings"),
+  getById: (bookingId: string) =>
+    apiClient.get<Booking>(`/api/bookings/${bookingId}`),
+  getBookingById: (bookingId: string) =>
+    apiClient.get<Booking>(`/api/bookings/${bookingId}`),
   cancel: (bookingId: string) =>
     apiClient.post<Booking>(`/api/bookings/${bookingId}/cancel`),
 };
+
+export const getBookingById = bookingsApi.getBookingById;
+export const getEventBookings = eventsApi.getEventBookings;
