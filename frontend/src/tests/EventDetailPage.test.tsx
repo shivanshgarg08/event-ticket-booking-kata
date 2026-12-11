@@ -1,0 +1,153 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as authContextModule from "../context/AuthContext";
+import * as apiModule from "../lib/api";
+import { EventDetailPage } from "../pages/EventDetailPage";
+import type { Event, User } from "../types/api";
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return {
+    ...actual,
+    eventsApi: {
+      ...actual.eventsApi,
+      get: vi.fn(),
+      book: vi.fn(),
+    },
+  };
+});
+
+const SAMPLE_EVENT: Event = {
+  id: "ev-1",
+  event_code: "MUS-101",
+  name: "Midnight Synthwave Live",
+  venue: "Warehouse 9",
+  category: "Music",
+  date_time: "2026-11-20T20:00:00Z",
+  ticket_price: "50.00",
+  seats_available: 4,
+  created_at: "2026-10-01T10:00:00Z",
+  updated_at: "2026-10-01T10:00:00Z",
+};
+
+const SAMPLE_USER: User = {
+  id: "u-1",
+  email: "fan@example.com",
+  full_name: "Fan User",
+  role: "user",
+  created_at: "2026-10-01T00:00:00Z",
+};
+
+function renderEventDetail(user: User | null = SAMPLE_USER) {
+  vi.spyOn(authContextModule, "useAuth").mockReturnValue({
+    user,
+    token: user ? "jwt-token" : null,
+    isLoading: false,
+    isAdmin: false,
+    login: vi.fn(),
+    register: vi.fn(),
+    logout: vi.fn(),
+  });
+
+  return render(
+    <MemoryRouter initialEntries={["/events/ev-1"]}>
+      <Routes>
+        <Route path="/events/:id" element={<EventDetailPage />} />
+        <Route path="/bookings" element={<div>My Bookings Page</div>} />
+        <Route path="/login" element={<div>Login Page</div>} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+describe("EventDetailPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("updates seat stepper within bounds and calculates live total", async () => {
+    vi.mocked(apiModule.eventsApi.get).mockResolvedValueOnce(SAMPLE_EVENT);
+
+    renderEventDetail();
+
+    expect(
+      await screen.findByRole("heading", { name: "Midnight Synthwave Live" })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("seat-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("booking-total")).toHaveTextContent("$50.00");
+
+    const plusBtn = screen.getByRole("button", { name: /increase seats/i });
+    const minusBtn = screen.getByRole("button", { name: /decrease seats/i });
+
+    expect(minusBtn).toBeDisabled();
+
+    fireEvent.click(plusBtn);
+    fireEvent.click(plusBtn);
+    expect(screen.getByTestId("seat-count")).toHaveTextContent("3");
+    expect(screen.getByTestId("booking-total")).toHaveTextContent("$150.00");
+
+    fireEvent.click(plusBtn);
+    expect(screen.getByTestId("seat-count")).toHaveTextContent("4");
+    expect(plusBtn).toBeDisabled();
+  });
+
+  it("prompts unauthenticated users to log in", async () => {
+    vi.mocked(apiModule.eventsApi.get).mockResolvedValueOnce(SAMPLE_EVENT);
+
+    renderEventDetail(null);
+
+    await screen.findByRole("heading", { name: "Midnight Synthwave Live" });
+    expect(
+      screen.getByRole("link", { name: /log in to book tickets/i })
+    ).toHaveAttribute("href", "/login");
+  });
+
+  it("updates seats_available immediately and shows confirmation on 201", async () => {
+    vi.mocked(apiModule.eventsApi.get).mockResolvedValueOnce(SAMPLE_EVENT);
+    vi.mocked(apiModule.eventsApi.book).mockResolvedValueOnce({
+      id: "bk-1",
+      user_id: "u-1",
+      event_id: "ev-1",
+      tickets: 2,
+      total_price: "100.00",
+      status: "confirmed",
+      booked_at: "2026-10-05T12:00:00Z",
+    });
+
+    renderEventDetail();
+    await screen.findByRole("heading", { name: "Midnight Synthwave Live" });
+
+    fireEvent.click(screen.getByRole("button", { name: /increase seats/i }));
+    fireEvent.click(screen.getByRole("button", { name: /book 2 tickets/i }));
+
+    expect(await screen.findByText("Booking Confirmed!")).toBeInTheDocument();
+    expect(screen.getByTestId("seats-available")).toHaveTextContent("2");
+    expect(
+      screen.getByRole("link", { name: /view my bookings/i })
+    ).toHaveAttribute("href", "/bookings");
+  });
+
+  it("shows conflict alert and re-fetches event availability on 409 Conflict", async () => {
+    vi.mocked(apiModule.eventsApi.get)
+      .mockResolvedValueOnce(SAMPLE_EVENT)
+      .mockResolvedValueOnce({ ...SAMPLE_EVENT, seats_available: 1 });
+    vi.mocked(apiModule.eventsApi.book).mockRejectedValueOnce(
+      new apiModule.ApiError(409, "Only 1 seat remaining")
+    );
+
+    renderEventDetail();
+    await screen.findByRole("heading", { name: "Midnight Synthwave Live" });
+
+    fireEvent.click(screen.getByRole("button", { name: /increase seats/i }));
+    fireEvent.click(screen.getByRole("button", { name: /book 2 tickets/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/seat conflict: only 1 seat remaining/i);
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.get).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("seats-available")).toHaveTextContent("1");
+    });
+  });
+});

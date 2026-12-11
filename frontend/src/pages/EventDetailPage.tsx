@@ -1,0 +1,417 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { ApiError, eventsApi } from "../lib/api";
+import {
+  formatDateTime,
+  formatEventDate,
+  formatEventTime,
+  formatPrice,
+  getCategoryGradient,
+} from "../lib/format";
+import type { Booking, Event } from "../types/api";
+
+function DetailSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 animate-pulse">
+      <div className="space-y-6 lg:col-span-7">
+        <div className="h-56 rounded-2xl bg-surface-2" />
+        <div className="h-40 rounded-2xl bg-surface-2" />
+      </div>
+      <div className="lg:col-span-5">
+        <div className="h-72 rounded-2xl bg-surface-2" />
+      </div>
+    </div>
+  );
+}
+
+/** BookMyShow-inspired Event Detail & sticky Ticket Booking page. */
+export function EventDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const location = useLocation();
+  const { user } = useAuth();
+
+  const [event, setEvent] = useState<Event | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [tickets, setTickets] = useState<number>(1);
+  const [isBooking, setIsBooking] = useState<boolean>(false);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(
+    null
+  );
+
+  const loadEvent = useCallback(async (eventId: string) => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await eventsApi.get(eventId);
+      setEvent(data);
+      setTickets((prev) => {
+        const maxSelectable = Math.min(10, data.seats_available);
+        if (maxSelectable <= 0) return 1;
+        return Math.min(Math.max(1, prev), maxSelectable);
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : "Unable to load event details. Please try again.";
+      setLoadError(message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!id) {
+      setLoadError("Event ID is missing.");
+      setIsLoading(false);
+      return;
+    }
+    void loadEvent(id);
+  }, [id, loadEvent]);
+
+  const refreshAvailability = useCallback(async (eventId: string) => {
+    try {
+      const fresh = await eventsApi.get(eventId);
+      setEvent(fresh);
+      setTickets((prev) => {
+        const maxSelectable = Math.min(10, fresh.seats_available);
+        if (maxSelectable <= 0) return 1;
+        return Math.min(Math.max(1, prev), maxSelectable);
+      });
+    } catch {
+      // Keep existing event state if background refresh fails.
+    }
+  }, []);
+
+  const handleBook = async () => {
+    if (!event || !user || event.seats_available === 0) return;
+
+    setIsBooking(true);
+    setBookingError(null);
+    setConfirmedBooking(null);
+
+    try {
+      const booking = await eventsApi.book(event.id, tickets);
+      setConfirmedBooking(booking);
+      setEvent((prev) => {
+        if (!prev) return prev;
+        const remaining = Math.max(0, prev.seats_available - booking.tickets);
+        const maxSelectable = Math.min(10, remaining);
+        setTickets(maxSelectable > 0 ? 1 : 1);
+        return {
+          ...prev,
+          seats_available: remaining,
+        };
+      });
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 409 || err.status === 400)) {
+        setBookingError(
+          err.status === 409
+            ? `Seat conflict: ${err.message}. Availability has been refreshed.`
+            : err.message
+        );
+        await refreshAvailability(event.id);
+      } else if (err instanceof ApiError) {
+        setBookingError(err.message);
+      } else {
+        setBookingError("Could not complete booking. Please try again.");
+      }
+    } finally {
+      setIsBooking(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <DetailSkeleton />
+      </section>
+    );
+  }
+
+  if (loadError || !event) {
+    return (
+      <section className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+        <div
+          role="alert"
+          className="rounded-2xl border border-status-danger/30 bg-status-danger/10 p-8"
+        >
+          <h1 className="text-xl font-bold text-status-danger">
+            Event Unavailable
+          </h1>
+          <p className="mt-2 text-sm text-ink-secondary">
+            {loadError ?? "Event not found."}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            {id && (
+              <button
+                type="button"
+                onClick={() => void loadEvent(id)}
+                className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
+              >
+                Retry
+              </button>
+            )}
+            <Link
+              to="/"
+              className="rounded-xl border border-border-strong bg-surface-2 px-4 py-2 text-sm font-medium text-ink-primary hover:bg-surface-3"
+            >
+              Back to Discover
+            </Link>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const maxSeats = Math.min(10, event.seats_available);
+  const isSoldOut = event.seats_available === 0;
+  const totalAmount = tickets * Number(event.ticket_price);
+  const gradient = getCategoryGradient(event.category);
+
+  return (
+    <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-6">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-secondary hover:text-ink-primary"
+        >
+          <span aria-hidden="true">←</span>
+          Back to Discover
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left Column: Event Metadata */}
+        <div className="space-y-6 lg:col-span-7">
+          <div
+            className={`overflow-hidden rounded-2xl border border-border-subtle bg-gradient-to-br ${gradient} p-6 sm:p-8`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="rounded-full border border-white/15 bg-black/35 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-ink-primary">
+                {event.category}
+              </span>
+              <span className="font-mono text-xs text-ink-secondary">
+                {event.event_code}
+              </span>
+            </div>
+
+            <h1 className="mt-5 text-2xl font-bold tracking-tight text-ink-primary sm:text-4xl">
+              {event.name}
+            </h1>
+
+            <div className="mt-5 flex flex-wrap gap-4 text-sm text-ink-primary/90">
+              <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2">
+                <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
+                  Date & Time
+                </span>
+                <span className="font-medium">
+                  {formatEventDate(event.date_time)}
+                  {formatEventTime(event.date_time)
+                    ? ` · ${formatEventTime(event.date_time)}`
+                    : ""}
+                </span>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2">
+                <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
+                  Venue
+                </span>
+                <span className="font-medium">{event.venue}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border-subtle bg-surface-1 p-6">
+            <h2 className="text-base font-semibold text-ink-primary">
+              Event Details
+            </h2>
+            <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-border-subtle bg-surface-2 p-4">
+                <dt className="text-xs uppercase tracking-wider text-ink-muted">
+                  Ticket Price
+                </dt>
+                <dd className="mt-1 text-lg font-bold text-ink-primary tabular-nums-data">
+                  {formatPrice(event.ticket_price)}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border-subtle bg-surface-2 p-4">
+                <dt className="text-xs uppercase tracking-wider text-ink-muted">
+                  Seats Available
+                </dt>
+                <dd
+                  data-testid="seats-available"
+                  className="mt-1 text-lg font-bold text-ink-primary tabular-nums-data"
+                >
+                  {event.seats_available}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border-subtle bg-surface-2 p-4">
+                <dt className="text-xs uppercase tracking-wider text-ink-muted">
+                  Event Code
+                </dt>
+                <dd className="mt-1 font-mono text-sm text-ink-primary">
+                  {event.event_code}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-border-subtle bg-surface-2 p-4">
+                <dt className="text-xs uppercase tracking-wider text-ink-muted">
+                  Listed On
+                </dt>
+                <dd className="mt-1 text-sm text-ink-secondary">
+                  {formatDateTime(event.created_at)}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        {/* Right Column: Sticky Booking Panel */}
+        <div className="lg:col-span-5">
+          <div className="rounded-2xl border border-border-subtle bg-surface-1 p-6 lg:sticky lg:top-24">
+            <div className="flex items-center justify-between border-b border-border-subtle pb-4">
+              <div>
+                <p className="text-xs uppercase tracking-wider text-ink-muted">
+                  Price per ticket
+                </p>
+                <p className="mt-0.5 text-2xl font-bold text-ink-primary tabular-nums-data">
+                  {formatPrice(event.ticket_price)}
+                </p>
+              </div>
+              <span
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                  isSoldOut
+                    ? "border-status-danger/30 bg-status-danger/15 text-status-danger"
+                    : event.seats_available <= 10
+                      ? "border-status-warning/30 bg-status-warning/15 text-status-warning"
+                      : "border-status-success/30 bg-status-success/15 text-status-success"
+                }`}
+              >
+                {isSoldOut
+                  ? "Sold Out"
+                  : `${event.seats_available} seats left`}
+              </span>
+            </div>
+
+            {bookingError && (
+              <div
+                role="alert"
+                className="mt-4 rounded-xl border border-status-danger/30 bg-status-danger/10 p-3.5 text-sm text-status-danger"
+              >
+                {bookingError}
+              </div>
+            )}
+
+            {confirmedBooking && (
+              <div
+                role="status"
+                className="mt-4 rounded-xl border border-status-success/30 bg-status-success/10 p-4"
+              >
+                <p className="text-sm font-semibold text-status-success">
+                  Booking Confirmed!
+                </p>
+                <p className="mt-1 text-xs text-ink-secondary tabular-nums-data">
+                  {confirmedBooking.tickets}{" "}
+                  {confirmedBooking.tickets === 1 ? "ticket" : "tickets"} ·
+                  Total {formatPrice(confirmedBooking.total_price)}
+                </p>
+                <Link
+                  to="/bookings"
+                  className="mt-3 inline-flex items-center rounded-lg bg-status-success px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                >
+                  View My Bookings
+                </Link>
+              </div>
+            )}
+
+            <div className="mt-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-ink-primary">
+                  Select Seats
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Decrease seats"
+                    disabled={isSoldOut || tickets <= 1 || isBooking}
+                    onClick={() => setTickets((prev) => Math.max(1, prev - 1))}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-border-strong bg-surface-2 text-base font-semibold text-ink-primary transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    −
+                  </button>
+                  <span
+                    data-testid="seat-count"
+                    className="w-8 text-center text-base font-bold text-ink-primary tabular-nums-data"
+                  >
+                    {isSoldOut ? 0 : tickets}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase seats"
+                    disabled={isSoldOut || tickets >= maxSeats || isBooking}
+                    onClick={() =>
+                      setTickets((prev) => Math.min(maxSeats, prev + 1))
+                    }
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-border-strong bg-surface-2 text-base font-semibold text-ink-primary transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              {!isSoldOut && (
+                <p className="text-xs text-ink-muted">
+                  Maximum {maxSeats} {maxSeats === 1 ? "ticket" : "tickets"} per
+                  booking.
+                </p>
+              )}
+
+              <div className="flex items-center justify-between border-t border-border-subtle pt-4">
+                <span className="text-sm font-medium text-ink-secondary">
+                  Total Amount
+                </span>
+                <span
+                  data-testid="booking-total"
+                  className="text-xl font-bold text-ink-primary tabular-nums-data"
+                >
+                  {isSoldOut ? "$0.00" : formatPrice(totalAmount)}
+                </span>
+              </div>
+
+              {!user ? (
+                <div className="rounded-xl border border-border-subtle bg-surface-2 p-4 text-center">
+                  <p className="text-xs text-ink-secondary">
+                    Sign in to reserve your seats for this event.
+                  </p>
+                  <Link
+                    to="/login"
+                    state={{ from: location }}
+                    className="mt-3 block w-full rounded-xl bg-accent px-4 py-2.5 text-center text-sm font-semibold text-white transition-colors hover:bg-accent-hover"
+                  >
+                    Log in to Book Tickets
+                  </Link>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSoldOut || isBooking}
+                  onClick={() => void handleBook()}
+                  className="w-full rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSoldOut
+                    ? "Sold Out"
+                    : isBooking
+                      ? "Confirming Booking..."
+                      : `Book ${tickets} ${tickets === 1 ? "Ticket" : "Tickets"}`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

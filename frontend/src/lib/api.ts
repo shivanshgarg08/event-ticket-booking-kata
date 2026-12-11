@@ -1,5 +1,8 @@
 import type {
   ApiValidationErrorItem,
+  Booking,
+  Event,
+  EventFilters,
   LoginRequest,
   RegisterRequest,
   TokenResponse,
@@ -170,4 +173,48 @@ export const authApi = {
     apiClient.post<TokenResponse>("/api/auth/login", payload, { token: null }),
   me: (token?: string) =>
     apiClient.get<User>("/api/auth/me", token ? { token } : undefined),
+};
+
+function buildEventQueryString(filters?: EventFilters): string {
+  if (!filters) return "";
+  const params = new URLSearchParams();
+
+  if (filters.search?.trim()) {
+    params.set("search", filters.search.trim());
+  }
+  if (filters.category?.trim()) {
+    params.set("category", filters.category.trim());
+  }
+  if (filters.date_from) {
+    params.set("date_from", filters.date_from);
+  }
+  if (filters.date_to) {
+    params.set("date_to", filters.date_to);
+  }
+  if (filters.min_price !== undefined && filters.min_price !== "") {
+    params.set("min_price", String(filters.min_price));
+  }
+  if (filters.max_price !== undefined && filters.max_price !== "") {
+    params.set("max_price", String(filters.max_price));
+  }
+
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export const eventsApi = {
+  list: (filters?: EventFilters) =>
+    apiClient.get<Event[]>(`/api/events${buildEventQueryString(filters)}`, {
+      token: null,
+    }),
+  get: (eventId: string) =>
+    apiClient.get<Event>(`/api/events/${eventId}`, { token: null }),
+  book: (eventId: string, tickets: number) =>
+    apiClient.post<Booking>(`/api/events/${eventId}/book`, { tickets }),
+};
+
+export const bookingsApi = {
+  list: () => apiClient.get<Booking[]>("/api/bookings"),
+  cancel: (bookingId: string) =>
+    apiClient.post<Booking>(`/api/bookings/${bookingId}/cancel`),
 };
