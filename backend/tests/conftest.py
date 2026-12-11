@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.core.config import settings
+from app.core.security import create_access_token, hash_password
 from app.db.session import Base, get_db
 from app.main import app
+from app.models.user import User
 
 test_engine = create_engine(settings.TEST_DATABASE_URL, pool_pre_ping=True)
 
@@ -54,3 +56,46 @@ def client(db_session: Session) -> Generator[TestClient]:
             yield test_client
     finally:
         app.dependency_overrides.clear()
+
+
+def _create_auth_headers(
+    db_session: Session,
+    *,
+    email: str,
+    full_name: str,
+    role: str,
+) -> dict[str, str]:
+    """Create a user in db_session and return Bearer auth headers."""
+    user = User(
+        email=email,
+        full_name=full_name,
+        password_hash=hash_password("StrongPass123!"),
+        role=role,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    token = create_access_token(subject=str(user.id), role=user.role)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def user_auth_headers(db_session: Session) -> dict[str, str]:
+    """Provide Bearer auth headers for a regular user."""
+    return _create_auth_headers(
+        db_session,
+        email="regular.user@example.com",
+        full_name="Regular User",
+        role="user",
+    )
+
+
+@pytest.fixture
+def admin_auth_headers(db_session: Session) -> dict[str, str]:
+    """Provide Bearer auth headers for an admin user."""
+    return _create_auth_headers(
+        db_session,
+        email="admin.user@example.com",
+        full_name="Admin User",
+        role="admin",
+    )

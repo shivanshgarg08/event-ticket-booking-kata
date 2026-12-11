@@ -1,0 +1,329 @@
+import uuid
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+def _event_payload(**overrides: Any) -> dict[str, Any]:
+    """Build a valid event creation payload using DATABASE_DESIGN.md fields."""
+    payload: dict[str, Any] = {
+        "event_code": f"EVT-{uuid.uuid4().hex[:8].upper()}",
+        "name": "Summer Jazz Night",
+        "venue": "Blue Note Hall",
+        "category": "Music",
+        "date_time": "2027-06-15T19:00:00Z",
+        "ticket_price": "49.99",
+        "seats_available": 100,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _create_event(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    **overrides: Any,
+) -> dict[str, Any]:
+    """Create an event via POST /api/events and assert 201."""
+    response = client.post(
+        "/api/events",
+        json=_event_payload(**overrides),
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_create_event_as_admin_returns_201(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events by an admin creates an event and returns 201 with UUID id."""
+    payload = _event_payload(event_code="JAZZ-2027")
+    response = client.post(
+        "/api/events",
+        json=payload,
+        headers=admin_auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    parsed_id = uuid.UUID(data["id"])
+    assert str(parsed_id) == data["id"]
+    assert data["event_code"] == "JAZZ-2027"
+    assert data["name"] == payload["name"]
+    assert data["venue"] == payload["venue"]
+    assert data["category"] == payload["category"]
+    assert data["seats_available"] == 100
+    assert Decimal(str(data["ticket_price"])) == Decimal("49.99")
+    assert "date_time" in data
+
+
+def test_create_event_duplicate_code_returns_409(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events with a duplicate event_code returns 409 Conflict."""
+    _create_event(client, admin_auth_headers, event_code="DUP-2027")
+
+    duplicate_response = client.post(
+        "/api/events",
+        json=_event_payload(event_code="DUP-2027"),
+        headers=admin_auth_headers,
+    )
+    assert duplicate_response.status_code == 409
+
+
+def test_create_event_as_regular_user_returns_403(
+    client: TestClient,
+    user_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events by a regular user returns 403 Forbidden."""
+    response = client.post(
+        "/api/events",
+        json=_event_payload(),
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 403
+
+
+def test_create_event_unauthenticated_returns_401(client: TestClient) -> None:
+    """POST /api/events without authentication returns 401 Unauthorized."""
+    response = client.post("/api/events", json=_event_payload())
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "invalid_override",
+    [
+        {"seats_available": -1},
+        {"ticket_price": "-5.00"},
+    ],
+)
+def test_create_event_invalid_payload_returns_422(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    invalid_override: dict[str, Any],
+) -> None:
+    """POST /api/events rejects negative seats_available or ticket_price with 422."""
+    response = client.post(
+        "/api/events",
+        json=_event_payload(**invalid_override),
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_list_events_public_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events publicly lists created events with 200."""
+    first = _create_event(client, admin_auth_headers, event_code="PUB-001")
+    second = _create_event(client, admin_auth_headers, event_code="PUB-002")
+
+    response = client.get("/api/events")
+    assert response.status_code == 200
+    items = response.json()
+    returned_codes = {item["event_code"] for item in items}
+    assert first["event_code"] in returned_codes
+    assert second["event_code"] in returned_codes
+
+
+def test_list_events_multi_filter_search(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events supports search, category, date range, and price range filters."""
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="FLT-JAZZ",
+        name="Midnight Jazz Gala",
+        venue="Blue Note Hall",
+        category="Music",
+        date_time="2027-06-15T19:00:00Z",
+        ticket_price="50.00",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="FLT-TECH",
+        name="Python Summit",
+        venue="Convention Center",
+        category="Tech",
+        date_time="2027-07-20T10:00:00Z",
+        ticket_price="150.00",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="FLT-ROCK",
+        name="Indie Rock Fest",
+        venue="Sunset Arena",
+        category="Music",
+        date_time="2027-08-10T20:00:00Z",
+        ticket_price="90.00",
+    )
+
+    # Search by name (case-insensitive)
+    res_name = client.get("/api/events", params={"search": "jazz"})
+    assert res_name.status_code == 200
+    assert [e["event_code"] for e in res_name.json()] == ["FLT-JAZZ"]
+
+    # Search by venue (case-insensitive)
+    res_venue = client.get("/api/events", params={"search": "convention"})
+    assert res_venue.status_code == 200
+    assert [e["event_code"] for e in res_venue.json()] == ["FLT-TECH"]
+
+    # Filter by category
+    res_cat = client.get("/api/events", params={"category": "music"})
+    assert res_cat.status_code == 200
+    assert {e["event_code"] for e in res_cat.json()} == {"FLT-JAZZ", "FLT-ROCK"}
+
+    # Filter by date range
+    res_date = client.get(
+        "/api/events",
+        params={
+            "date_from": "2027-07-01T00:00:00Z",
+            "date_to": "2027-07-31T23:59:59Z",
+        },
+    )
+    assert res_date.status_code == 200
+    assert [e["event_code"] for e in res_date.json()] == ["FLT-TECH"]
+
+    # Filter by price range
+    res_price = client.get(
+        "/api/events",
+        params={"min_price": "60.00", "max_price": "120.00"},
+    )
+    assert res_price.status_code == 200
+    assert [e["event_code"] for e in res_price.json()] == ["FLT-ROCK"]
+
+    # Combined filters
+    res_combined = client.get(
+        "/api/events",
+        params={
+            "search": "arena",
+            "category": "Music",
+            "date_from": "2027-08-01T00:00:00Z",
+            "date_to": "2027-08-31T23:59:59Z",
+            "min_price": "80.00",
+            "max_price": "100.00",
+        },
+    )
+    assert res_combined.status_code == 200
+    assert [e["event_code"] for e in res_combined.json()] == ["FLT-ROCK"]
+
+
+def test_get_event_by_id_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events/{event_id} returns 200 with full event details."""
+    created = _create_event(client, admin_auth_headers, event_code="GET-001")
+
+    response = client.get(f"/api/events/{created['id']}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["id"] == created["id"]
+    assert data["event_code"] == "GET-001"
+    assert data["name"] == created["name"]
+
+
+def test_get_event_nonexistent_returns_404(client: TestClient) -> None:
+    """GET /api/events/{event_id} with unknown UUID returns 404."""
+    response = client.get(f"/api/events/{uuid.uuid4()}")
+    assert response.status_code == 404
+
+
+def test_update_event_as_admin_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """PUT /api/events/{event_id} by an admin updates fields and returns 200."""
+    created = _create_event(client, admin_auth_headers, event_code="UPD-001")
+
+    update_payload = {
+        "event_code": "UPD-001",
+        "name": "Updated Jazz Night",
+        "venue": "Grand Symphony Hall",
+        "category": "Music",
+        "date_time": "2027-06-16T20:00:00Z",
+        "ticket_price": "75.50",
+        "seats_available": 150,
+    }
+    response = client.put(
+        f"/api/events/{created['id']}",
+        json=update_payload,
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["name"] == "Updated Jazz Night"
+    assert data["venue"] == "Grand Symphony Hall"
+    assert data["seats_available"] == 150
+    assert Decimal(str(data["ticket_price"])) == Decimal("75.50")
+
+
+def test_update_event_as_regular_user_returns_403(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """PUT /api/events/{event_id} by a regular user returns 403 Forbidden."""
+    created = _create_event(client, admin_auth_headers, event_code="UPD-403")
+
+    response = client.put(
+        f"/api/events/{created['id']}",
+        json=_event_payload(event_code="UPD-403", name="Hacked"),
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 403
+
+
+def test_update_event_nonexistent_returns_404(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """PUT /api/events/{event_id} for an unknown UUID returns 404."""
+    response = client.put(
+        f"/api/events/{uuid.uuid4()}",
+        json=_event_payload(),
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_delete_event_as_regular_user_returns_403(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """DELETE /api/events/{event_id} by a regular user returns 403 Forbidden."""
+    created = _create_event(client, admin_auth_headers, event_code="DEL-403")
+
+    response = client.delete(
+        f"/api/events/{created['id']}",
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 403
+
+
+def test_delete_event_as_admin_returns_204_and_subsequent_get_returns_404(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """DELETE /api/events/{event_id} by an admin returns 204 and removes the event."""
+    created = _create_event(client, admin_auth_headers, event_code="DEL-204")
+
+    delete_response = client.delete(
+        f"/api/events/{created['id']}",
+        headers=admin_auth_headers,
+    )
+    assert delete_response.status_code == 204
+
+    get_response = client.get(f"/api/events/{created['id']}")
+    assert get_response.status_code == 404
