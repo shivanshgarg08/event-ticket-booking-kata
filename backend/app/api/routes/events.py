@@ -1,9 +1,9 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_admin
@@ -16,7 +16,12 @@ from app.schemas.booking import (
     BookingCreate,
     BookingResponse,
 )
-from app.schemas.event import EventCreate, EventResponse, EventUpdate
+from app.schemas.event import (
+    CityCountResponse,
+    EventCreate,
+    EventResponse,
+    EventUpdate,
+)
 from app.services import booking_service, event_service
 
 router = APIRouter(tags=["events"])
@@ -44,8 +49,12 @@ def list_events(
     city: str | None = None,
     media_type: Literal["event", "movie"] | None = None,
     featured: bool | None = None,
+    booking_mode: Literal["internal", "external"] | None = None,
+    sort_by: Literal["date_asc", "date_desc", "price_asc", "price_desc", "newest"] = "date_asc",
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ) -> list[Event]:
-    """List events with optional search and filtering."""
+    """List events with optional search, filtering, sorting, and pagination."""
     return event_service.list_events(
         db,
         search=search,
@@ -57,7 +66,19 @@ def list_events(
         city=city,
         media_type=media_type,
         featured=featured,
+        booking_mode=booking_mode,
+        sort_by=sort_by,
+        limit=limit,
+        offset=offset,
     )
+
+
+@router.get("/cities", response_model=list[CityCountResponse])
+def list_cities(
+    db: Annotated[Session, Depends(get_db)],
+) -> list[dict[str, Any]]:
+    """Return live event counts per city."""
+    return event_service.list_city_counts(db)
 
 
 @router.get("/{event_id}", response_model=EventResponse)
@@ -67,6 +88,15 @@ def get_event(
 ) -> Event:
     """Retrieve a single event by UUID."""
     return event_service.get_event_by_id(db, event_id)
+
+
+@router.get("/{event_id}/related", response_model=list[EventResponse])
+def get_related_events(
+    event_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[Event]:
+    """Return up to 4 upcoming events in the same city or category."""
+    return event_service.get_related_events(db, event_id)
 
 
 @router.put("/{event_id}", response_model=EventResponse)

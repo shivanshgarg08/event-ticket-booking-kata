@@ -26,6 +26,12 @@ def create_booking(
             detail="Event not found",
         )
 
+    if event.booking_mode == "external":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="External events must be booked through the provider's ticket link.",
+        )
+
     if event.date_time <= datetime.now(UTC):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -18,6 +19,14 @@ from app.models.event import Event
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w780"
 TICKETMASTER_EVENTS_URL = "https://app.ticketmaster.com/discovery/v2/events.json"
+SERPAPI_SEARCH_URL = "https://serpapi.com/search.json"
+INDIA_CITIES = (
+    "Delhi NCR",
+    "Mumbai",
+    "Bengaluru",
+    "Pune",
+    "Hyderabad",
+)
 
 DELHI_MOVIE_VENUES = (
     "PVR ICON: DLF Promenade, Vasant Kunj",
@@ -195,6 +204,10 @@ def _upsert_external_event(
     thumbnail_url: str | None,
     video_url: str | None,
     media_type: str,
+    booking_mode: str = "internal",
+    external_ticket_url: str | None = None,
+    organizer_name: str | None = None,
+    last_synced_at: datetime | None = None,
 ) -> str:
     """Insert or update an external event by (external_source, external_id), preserving seats."""
     existing = db.scalar(
@@ -213,6 +226,10 @@ def _upsert_external_event(
         existing.thumbnail_url = thumbnail_url
         existing.video_url = video_url
         existing.media_type = media_type
+        existing.booking_mode = booking_mode
+        existing.external_ticket_url = external_ticket_url
+        existing.organizer_name = organizer_name
+        existing.last_synced_at = last_synced_at
         return "updated"
 
     db.add(
@@ -231,6 +248,10 @@ def _upsert_external_event(
             is_featured=False,
             external_source=external_source,
             external_id=external_id,
+            booking_mode=booking_mode,
+            external_ticket_url=external_ticket_url,
+            organizer_name=organizer_name,
+            last_synced_at=last_synced_at,
         )
     )
     return "created"
@@ -394,6 +415,110 @@ class CatalogSyncService:
         db.commit()
         return SyncSummary(
             source="ticketmaster",
+            created=created,
+            updated=updated,
+            skipped=skipped,
+            total_processed=created + updated + skipped,
+        )
+
+    @staticmethod
+    def sync_india_events_serpapi(
+        db: Session,
+        *,
+        city: str = "Delhi NCR",
+        limit: int = 10,
+    ) -> SyncSummary:
+        """Fetch Indian events from SerpApi Google Events and upsert as external listings."""
+        api_key = _require_api_key(settings.SERPAPI_API_KEY, "SERPAPI_API_KEY")
+        target_cities = list(INDIA_CITIES) if city.strip().lower() == "all" else [city]
+
+        created = 0
+        updated = 0
+        skipped = 0
+        synced_at = datetime.now(UTC)
+
+        with _create_http_client() as client:
+            for target_city in target_cities:
+                payload = _fetch_json(
+                    client,
+                    SERPAPI_SEARCH_URL,
+                    {
+                        "engine": "google_events",
+                        "q": f"events in {target_city}",
+                        "hl": "en",
+                        "gl": "in",
+                        "api_key": api_key,
+                    },
+                    db=db,
+                )
+                raw_events = payload.get("events_results") or []
+                events_list = raw_events[:limit] if isinstance(raw_events, list) else []
+
+                for item in events_list:
+                    if not isinstance(item, dict) or not item.get("title"):
+                        skipped += 1
+                        continue
+
+                    title = str(item["title"])[:255]
+                    raw_link = item.get("link")
+                    ticket_url = (
+                        str(raw_link)
+                        if isinstance(raw_link, str) and raw_link.startswith(("http://", "https://"))
+                        else None
+                    )
+                    dedup_key = f"{target_city}|{title}|{ticket_url or ''}"
+                    ext_id = hashlib.sha256(dedup_key.encode("utf-8")).hexdigest()[:32]
+
+                    venue_obj = item.get("venue")
+                    address = item.get("address")
+                    if isinstance(venue_obj, dict) and venue_obj.get("name"):
+                        venue_name = str(venue_obj["name"])[:255]
+                    elif isinstance(address, list) and address:
+                        venue_name = str(address[0])[:255]
+                    else:
+                        venue_name = f"{target_city} Venue"
+
+                    date_obj = item.get("date")
+                    raw_when = None
+                    if isinstance(date_obj, dict):
+                        raw_when = date_obj.get("when") or date_obj.get("start_date")
+
+                    raw_thumb = item.get("thumbnail")
+                    thumb_url = (
+                        str(raw_thumb)
+                        if isinstance(raw_thumb, str)
+                        and raw_thumb.startswith(("http://", "https://"))
+                        else None
+                    )
+
+                    outcome = _upsert_external_event(
+                        db,
+                        external_source="serpapi_google_events",
+                        external_id=ext_id,
+                        event_code=f"SERP-{ext_id[:20]}",
+                        name=title,
+                        venue=venue_name,
+                        category="Festival",
+                        city=target_city[:100],
+                        date_time=_parse_future_datetime(raw_when, fallback_days=14),
+                        ticket_price=Decimal("0.00"),
+                        default_seats=0,
+                        thumbnail_url=thumb_url,
+                        video_url=None,
+                        media_type="event",
+                        booking_mode="external",
+                        external_ticket_url=ticket_url,
+                        organizer_name=venue_name[:160],
+                        last_synced_at=synced_at,
+                    )
+                    if outcome == "created":
+                        created += 1
+                    else:
+                        updated += 1
+
+        db.commit()
+        return SyncSummary(
+            source="serpapi_google_events",
             created=created,
             updated=updated,
             skipped=skipped,

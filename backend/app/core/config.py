@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
     TMDB_API_KEY: str | None = None
     TICKETMASTER_API_KEY: str | None = None
+    SERPAPI_API_KEY: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

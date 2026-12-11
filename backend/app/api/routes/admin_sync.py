@@ -59,3 +59,19 @@ def sync_events(
         limit=limit,
     )
     return SyncSummaryResponse(**asdict(summary))
+
+
+@router.post("/india-events", response_model=SyncSummaryResponse)
+def sync_india_events(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+    city: str = "Delhi NCR",
+    limit: int = Query(default=10, ge=1, le=50),
+) -> SyncSummaryResponse:
+    """Sync 5-city Indian events from SerpApi Google Events as external listings (admin only)."""
+    summary = CatalogSyncService.sync_india_events_serpapi(
+        db,
+        city=city,
+        limit=limit,
+    )
+    return SyncSummaryResponse(**asdict(summary))

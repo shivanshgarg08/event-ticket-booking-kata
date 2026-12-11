@@ -32,8 +32,11 @@ class EventCreate(BaseModel):
     media_type: Literal["event", "movie"] = "event"
     city: str = Field(default="Delhi NCR", min_length=1, max_length=100)
     is_featured: bool = False
+    booking_mode: Literal["internal", "external"] = "internal"
+    external_ticket_url: str | None = None
+    organizer_name: str | None = Field(default=None, max_length=160)
 
-    @field_validator("thumbnail_url", "video_url")
+    @field_validator("thumbnail_url", "video_url", "external_ticket_url")
     @classmethod
     def validate_media_urls(cls, value: str | None) -> str | None:
         return _validate_http_url(value)
@@ -54,8 +57,11 @@ class EventUpdate(BaseModel):
     media_type: Literal["event", "movie"] | None = None
     city: str | None = Field(default=None, min_length=1, max_length=100)
     is_featured: bool | None = None
+    booking_mode: Literal["internal", "external"] | None = None
+    external_ticket_url: str | None = None
+    organizer_name: str | None = Field(default=None, max_length=160)
 
-    @field_validator("thumbnail_url", "video_url")
+    @field_validator("thumbnail_url", "video_url", "external_ticket_url")
     @classmethod
     def validate_media_urls(cls, value: str | None) -> str | None:
         return _validate_http_url(value)
@@ -81,5 +87,16 @@ class EventResponse(BaseModel):
     is_featured: bool = False
     external_source: str = "manual"
     external_id: str | None = None
+    booking_mode: Literal["internal", "external"] = "internal"
+    external_ticket_url: str | None = None
+    organizer_name: str | None = None
+    last_synced_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class CityCountResponse(BaseModel):
+    """City summary count returned by GET /api/events/cities."""
+
+    city: str
+    count: int

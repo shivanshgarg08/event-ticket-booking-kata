@@ -1,14 +1,23 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.event import Event
 from app.schemas.event import EventCreate, EventUpdate
+
+CANONICAL_CITIES = (
+    "Delhi NCR",
+    "Mumbai",
+    "Bengaluru",
+    "Pune",
+    "Hyderabad",
+)
 
 
 def create_event(db: Session, payload: EventCreate) -> Event:
@@ -33,6 +42,9 @@ def create_event(db: Session, payload: EventCreate) -> Event:
         media_type=payload.media_type,
         city=payload.city,
         is_featured=payload.is_featured,
+        booking_mode=payload.booking_mode,
+        external_ticket_url=payload.external_ticket_url,
+        organizer_name=payload.organizer_name,
     )
     db.add(event)
     try:
@@ -59,8 +71,12 @@ def list_events(
     city: str | None = None,
     media_type: str | None = None,
     featured: bool | None = None,
+    booking_mode: str | None = None,
+    sort_by: Literal["date_asc", "date_desc", "price_asc", "price_desc", "newest"] = "date_asc",
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[Event]:
-    """List events with optional search, category, city, media_type, featured, date, and price filters."""
+    """List events with optional filters, sorting, and pagination."""
     stmt = select(Event)
 
     if search:
@@ -82,8 +98,55 @@ def list_events(
         stmt = stmt.where(Event.media_type == media_type)
     if featured is not None:
         stmt = stmt.where(Event.is_featured == featured)
+    if booking_mode:
+        stmt = stmt.where(Event.booking_mode == booking_mode)
 
-    stmt = stmt.order_by(Event.date_time.asc())
+    order_clauses: dict[str, tuple[Any, ...]] = {
+        "date_asc": (Event.date_time.asc(),),
+        "date_desc": (Event.date_time.desc(),),
+        "price_asc": (Event.ticket_price.asc(), Event.date_time.asc()),
+        "price_desc": (Event.ticket_price.desc(), Event.date_time.asc()),
+        "newest": (Event.created_at.desc(), Event.date_time.asc()),
+    }
+    stmt = stmt.order_by(*order_clauses[sort_by]).limit(limit).offset(offset)
+    return list(db.scalars(stmt).all())
+
+
+def list_city_counts(db: Session) -> list[dict[str, Any]]:
+    """Return live event counts for the 5 canonical Indian cities plus any other active cities."""
+    rows = db.execute(select(Event.city, func.count(Event.id)).group_by(Event.city)).all()
+    counts_by_city = {city_name: int(count) for city_name, count in rows}
+
+    results: list[dict[str, Any]] = [
+        {"city": city_name, "count": counts_by_city.get(city_name, 0)}
+        for city_name in CANONICAL_CITIES
+    ]
+    canonical_set = set(CANONICAL_CITIES)
+    for city_name, count in sorted(counts_by_city.items()):
+        if city_name not in canonical_set and count > 0:
+            results.append({"city": city_name, "count": count})
+    return results
+
+
+def get_related_events(
+    db: Session,
+    event_id: uuid.UUID,
+    *,
+    limit: int = 4,
+) -> list[Event]:
+    """Return up to `limit` upcoming events in the same city or category, excluding `event_id`."""
+    target = get_event_by_id(db, event_id)
+    now = datetime.now(UTC)
+    stmt = (
+        select(Event)
+        .where(
+            Event.id != event_id,
+            Event.date_time > now,
+            or_(Event.city == target.city, Event.category == target.category),
+        )
+        .order_by((Event.city == target.city).desc(), Event.date_time.asc())
+        .limit(limit)
+    )
     return list(db.scalars(stmt).all())
 
 
