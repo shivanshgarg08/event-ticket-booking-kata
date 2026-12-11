@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { EventFormModal } from "../components/EventFormModal";
-import { ApiError, eventsApi } from "../lib/api";
-import { formatEventDate, formatEventTime, formatPrice } from "../lib/format";
-import type { AdminEventBooking, Event, EventCreateRequest } from "../types/api";
+import { adminSyncApi, ApiError, eventsApi } from "../lib/api";
+import { formatINR } from "../lib/currency";
+import { formatEventDate, formatEventTime } from "../lib/format";
+import type {
+  AdminEventBooking,
+  Event,
+  EventCreateRequest,
+  SyncSummaryResponse,
+} from "../types/api";
 
 interface KpiSummary {
   totalEvents: number;
@@ -79,6 +85,14 @@ export function AdminDashboardPage() {
   const [eventBookings, setEventBookings] = useState<AdminEventBooking[]>([]);
   const [isBookingsLoading, setIsBookingsLoading] = useState(false);
   const [bookingsError, setBookingsError] = useState<string | null>(null);
+
+  const [syncingSource, setSyncingSource] = useState<"movies" | "events" | null>(
+    null
+  );
+  const [syncSummary, setSyncSummary] = useState<SyncSummaryResponse | null>(
+    null
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const loadEvents = useCallback(async () => {
     setIsLoading(true);
@@ -170,6 +184,42 @@ export function AdminDashboardPage() {
     closeFormModal();
   };
 
+  const handleSyncCatalog = async (source: "movies" | "events") => {
+    setSyncingSource(source);
+    setSyncSummary(null);
+    setSyncError(null);
+    try {
+      const summary =
+        source === "movies"
+          ? await adminSyncApi.syncLiveMovies({
+              region: "IN",
+              city: "Delhi NCR",
+              limit: 10,
+            })
+          : await adminSyncApi.syncLiveEvents({
+              country_code: "IN",
+              city: "Delhi",
+              limit: 10,
+            });
+      setSyncSummary(summary);
+      await loadEvents();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSyncError(
+          err.status === 503 || err.status === 502
+            ? `Catalog sync unavailable (${err.status}): ${err.message}`
+            : err.message
+        );
+      } else if (err instanceof Error) {
+        setSyncError(err.message);
+      } else {
+        setSyncError("Unable to sync external catalog. Please try again.");
+      }
+    } finally {
+      setSyncingSource(null);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deletingEvent) return;
     setIsDeleting(true);
@@ -227,6 +277,78 @@ export function AdminDashboardPage() {
         </button>
       </div>
 
+      {/* Live Catalog Sync Bar */}
+      <div className="mt-6 rounded-2xl border border-border-subtle bg-surface-1 p-4 sm:p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-ink-primary">
+              Live Catalog Sync
+            </h2>
+            <p className="mt-0.5 text-xs text-ink-secondary">
+              Pull now-playing Indian cinema &amp; live events directly into your
+              INR catalog.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={syncingSource !== null}
+              onClick={() => void handleSyncCatalog("movies")}
+              className="inline-flex items-center gap-2 rounded-xl border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {syncingSource === "movies" && (
+                <span
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent"
+                />
+              )}
+              {syncingSource === "movies"
+                ? "Syncing Movies..."
+                : "Sync Live Movies (TMDB)"}
+            </button>
+
+            <button
+              type="button"
+              disabled={syncingSource !== null}
+              onClick={() => void handleSyncCatalog("events")}
+              className="inline-flex items-center gap-2 rounded-xl border border-border-strong bg-surface-2 px-4 py-2 text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {syncingSource === "events" && (
+                <span
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent"
+                />
+              )}
+              {syncingSource === "events"
+                ? "Syncing Events..."
+                : "Sync Live Events (Ticketmaster)"}
+            </button>
+          </div>
+        </div>
+
+        {syncSummary && (
+          <div
+            role="status"
+            className="mt-3 rounded-xl border border-status-success/30 bg-status-success/10 px-4 py-2.5 text-xs text-status-success"
+          >
+            Synced <strong className="uppercase">{syncSummary.source}</strong>:{" "}
+            <span className="font-semibold">{syncSummary.created} created</span>,{" "}
+            <span className="font-semibold">{syncSummary.updated} updated</span>,{" "}
+            <span>{syncSummary.skipped} skipped</span>.
+          </div>
+        )}
+
+        {syncError && (
+          <div
+            role="alert"
+            className="mt-3 rounded-xl border border-status-danger/40 bg-status-danger/10 px-4 py-2.5 text-xs text-status-danger"
+          >
+            {syncError}
+          </div>
+        )}
+      </div>
+
       {/* KPI Summary Strip */}
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-border-subtle bg-surface-1 p-5">
@@ -275,7 +397,7 @@ export function AdminDashboardPage() {
             data-testid="kpi-inventory-value"
             className="mt-2 text-3xl font-bold text-ink-primary tabular-nums-data"
           >
-            {formatPrice(kpis.inventoryValue)}
+            {formatINR(kpis.inventoryValue)}
           </p>
         </div>
       </div>
@@ -397,7 +519,7 @@ export function AdminDashboardPage() {
                       </td>
 
                       <td className="px-4 py-4 text-right font-medium text-ink-primary tabular-nums-data">
-                        {formatPrice(ev.ticket_price)}
+                        {formatINR(ev.ticket_price)}
                       </td>
 
                       <td className="px-4 py-4 min-w-[180px]">
@@ -589,7 +711,7 @@ export function AdminDashboardPage() {
                               {bk.num_seats ?? bk.tickets}
                             </td>
                             <td className="px-4 py-3 text-right font-medium text-ink-primary tabular-nums-data">
-                              {formatPrice(bk.total_price)}
+                              {formatINR(bk.total_price)}
                             </td>
                             <td className="px-4 py-3 text-right">
                               <span

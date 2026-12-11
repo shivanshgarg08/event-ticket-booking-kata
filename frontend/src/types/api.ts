@@ -38,6 +38,9 @@ export interface Event {
   thumbnail_url?: string | null;
   video_url?: string | null;
   media_type?: MediaType;
+  city?: string;
+  is_featured?: boolean;
+  external_source?: string;
   created_at: string;
   updated_at: string;
 }
@@ -49,6 +52,9 @@ export interface EventFilters {
   date_to?: string;
   min_price?: number | string;
   max_price?: number | string;
+  city?: string;
+  media_type?: MediaType;
+  featured?: boolean;
 }
 
 export interface EventCreateRequest {
@@ -62,6 +68,8 @@ export interface EventCreateRequest {
   thumbnail_url?: string | null;
   video_url?: string | null;
   media_type?: MediaType;
+  city?: string;
+  is_featured?: boolean;
 }
 
 export type EventUpdateRequest = Partial<EventCreateRequest>;
@@ -86,6 +94,14 @@ export interface AdminEventBooking extends Booking {
   user_email: string;
   user_full_name: string;
   num_seats?: number;
+}
+
+export interface SyncSummaryResponse {
+  source: string;
+  created: number;
+  updated: number;
+  skipped: number;
+  total_processed: number;
 }
 
 export interface ApiValidationErrorItem {

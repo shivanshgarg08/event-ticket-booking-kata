@@ -75,7 +75,7 @@ describe("EventDetailPage", () => {
       await screen.findByRole("heading", { name: "Midnight Synthwave Live" })
     ).toBeInTheDocument();
     expect(screen.getByTestId("seat-count")).toHaveTextContent("1");
-    expect(screen.getByTestId("booking-total")).toHaveTextContent("$50.00");
+    expect(screen.getByTestId("booking-total")).toHaveTextContent("₹50");
 
     const plusBtn = screen.getByRole("button", { name: /increase seats/i });
     const minusBtn = screen.getByRole("button", { name: /decrease seats/i });
@@ -85,7 +85,7 @@ describe("EventDetailPage", () => {
     fireEvent.click(plusBtn);
     fireEvent.click(plusBtn);
     expect(screen.getByTestId("seat-count")).toHaveTextContent("3");
-    expect(screen.getByTestId("booking-total")).toHaveTextContent("$150.00");
+    expect(screen.getByTestId("booking-total")).toHaveTextContent("₹150");
 
     fireEvent.click(plusBtn);
     expect(screen.getByTestId("seat-count")).toHaveTextContent("4");

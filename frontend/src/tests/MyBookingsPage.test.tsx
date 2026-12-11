@@ -77,7 +77,10 @@ describe("MyBookingsPage", () => {
       await screen.findByText("Midnight Synthwave Live")
     ).toBeInTheDocument();
     expect(screen.getByText("confirmed")).toBeInTheDocument();
-    expect(screen.getByText("$100.00")).toBeInTheDocument();
+    expect(screen.getAllByText("₹100").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId("summary-total-bookings")).toHaveTextContent("1");
+    expect(screen.getByTestId("summary-active-tickets")).toHaveTextContent("2");
+    expect(screen.getByTestId("summary-total-spent")).toHaveTextContent("₹100");
 
     fireEvent.click(screen.getByRole("button", { name: /cancel booking/i }));
     fireEvent.click(screen.getByRole("button", { name: /confirm cancel/i }));
@@ -141,12 +144,35 @@ describe("MyBookingsPage", () => {
       await screen.findByText("Dune Part Three IMAX")
     ).toBeInTheDocument();
     expect(screen.getByText(/AMC Lincoln Square/i)).toBeInTheDocument();
-    expect(screen.getByText("#BK-99887")).toBeInTheDocument();
+    expect(screen.getByText("SP-BK-9")).toBeInTheDocument();
     expect(
       screen.getByRole("img", { name: "Dune Part Three IMAX" })
     ).toHaveAttribute("src", "https://images.example.com/dune.jpg");
     expect(
       screen.getByRole("link", { name: /view event/i })
     ).toHaveAttribute("href", "/events/ev-9");
+  });
+
+  it("filters bookings by Confirmed and Cancelled status tabs", async () => {
+    vi.mocked(apiModule.bookingsApi.list)
+      .mockResolvedValueOnce(SAMPLE_BOOKINGS)
+      .mockResolvedValueOnce(SAMPLE_BOOKINGS)
+      .mockResolvedValueOnce([]);
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
+
+    renderMyBookings();
+    await screen.findByText("Midnight Synthwave Live");
+    expect(apiModule.bookingsApi.list).toHaveBeenCalledWith(undefined);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Confirmed" }));
+    await waitFor(() => {
+      expect(apiModule.bookingsApi.list).toHaveBeenCalledWith("confirmed");
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Cancelled" }));
+    await waitFor(() => {
+      expect(apiModule.bookingsApi.list).toHaveBeenCalledWith("cancelled");
+    });
+    expect(await screen.findByText("No cancelled bookings")).toBeInTheDocument();
   });
 });

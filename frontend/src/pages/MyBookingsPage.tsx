@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, bookingsApi, eventsApi } from "../lib/api";
-import { formatDateTime, formatPrice, getCategoryGradient } from "../lib/format";
-import type { Booking, Event } from "../types/api";
+import { formatINR } from "../lib/currency";
+import { formatDateTime, getCategoryGradient } from "../lib/format";
+import type { Booking, BookingStatus, Event } from "../types/api";
+
+type StatusTab = "all" | BookingStatus;
+
+const STATUS_TABS: Array<{ key: StatusTab; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "confirmed", label: "Confirmed" },
+  { key: "cancelled", label: "Cancelled" },
+];
 
 function BookingsSkeleton() {
   return (
@@ -20,8 +29,9 @@ function BookingsSkeleton() {
   );
 }
 
-/** Authenticated user's booking history with inline atomic cancellation. */
+/** Authenticated user's booking history with status tabs and inline atomic cancellation. */
 export function MyBookingsPage() {
+  const [activeTab, setActiveTab] = useState<StatusTab>("all");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [eventsById, setEventsById] = useState<Record<string, Event>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -32,12 +42,14 @@ export function MyBookingsPage() {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [failedThumbnails, setFailedThumbnails] = useState<Record<string, boolean>>({});
 
-  const fetchBookings = useCallback(async () => {
+  const fetchBookings = useCallback(async (tab: StatusTab) => {
     setIsLoading(true);
     setError(null);
+    const statusFilter: BookingStatus | undefined =
+      tab === "all" ? undefined : tab;
     try {
       const [bookingList, eventList] = await Promise.all([
-        bookingsApi.list(),
+        bookingsApi.list(statusFilter),
         eventsApi.list().catch(() => [] as Event[]),
       ]);
       setBookings(bookingList);
@@ -58,8 +70,27 @@ export function MyBookingsPage() {
   }, []);
 
   useEffect(() => {
-    void fetchBookings();
-  }, [fetchBookings]);
+    void fetchBookings(activeTab);
+  }, [fetchBookings, activeTab]);
+
+  const summary = useMemo(() => {
+    let activeTickets = 0;
+    let totalSpent = 0;
+    for (const bk of bookings) {
+      if (bk.status === "confirmed") {
+        activeTickets += bk.tickets;
+        const price = Number(bk.total_price);
+        if (Number.isFinite(price)) {
+          totalSpent += price;
+        }
+      }
+    }
+    return {
+      totalBookings: bookings.length,
+      activeTickets,
+      totalSpent,
+    };
+  }, [bookings]);
 
   const handleConfirmCancel = async (bookingId: string) => {
     setCancellingId(bookingId);
@@ -67,7 +98,9 @@ export function MyBookingsPage() {
     try {
       const updated = await bookingsApi.cancel(bookingId);
       setBookings((prev) =>
-        prev.map((item) => (item.id === bookingId ? updated : item))
+        activeTab === "confirmed"
+          ? prev.filter((item) => item.id !== bookingId)
+          : prev.map((item) => (item.id === bookingId ? updated : item))
       );
       setConfirmingId(null);
     } catch (err) {
@@ -76,9 +109,11 @@ export function MyBookingsPage() {
           `Cancellation conflict: ${err.message}. Updating booking status.`
         );
         setBookings((prev) =>
-          prev.map((item) =>
-            item.id === bookingId ? { ...item, status: "cancelled" } : item
-          )
+          activeTab === "confirmed"
+            ? prev.filter((item) => item.id !== bookingId)
+            : prev.map((item) =>
+                item.id === bookingId ? { ...item, status: "cancelled" } : item
+              )
         );
         setConfirmingId(null);
       } else if (err instanceof ApiError) {
@@ -99,7 +134,8 @@ export function MyBookingsPage() {
             My Bookings
           </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Manage your confirmed tickets and cancellation history.
+            Manage your digital ticket passes, active reservations, and
+            cancellations.
           </p>
         </div>
         <Link
@@ -108,6 +144,72 @@ export function MyBookingsPage() {
         >
           Browse Events
         </Link>
+      </div>
+
+      {/* Booking History Summary Strip */}
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+            Total Bookings
+          </p>
+          <p
+            data-testid="summary-total-bookings"
+            className="mt-1.5 text-2xl font-bold text-ink-primary tabular-nums-data"
+          >
+            {summary.totalBookings}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+            Active Tickets
+          </p>
+          <p
+            data-testid="summary-active-tickets"
+            className="mt-1.5 text-2xl font-bold text-ink-primary tabular-nums-data"
+          >
+            {summary.activeTickets}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+            Total Spent
+          </p>
+          <p
+            data-testid="summary-total-spent"
+            className="mt-1.5 text-2xl font-bold text-ink-primary tabular-nums-data"
+          >
+            {formatINR(summary.totalSpent)}
+          </p>
+        </div>
+      </div>
+
+      {/* Status Filter Tabs */}
+      <div
+        className="mt-6 flex items-center gap-2 border-b border-border-subtle pb-3"
+        role="tablist"
+        aria-label="Filter bookings by status"
+      >
+        {STATUS_TABS.map((tab) => {
+          const isSelected = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActiveTab(tab.key)}
+              className={`rounded-full border px-4 py-1.5 text-xs font-semibold tracking-wide transition-colors ${
+                isSelected
+                  ? "border-accent bg-accent text-white"
+                  : "border-border-subtle bg-surface-1 text-ink-secondary hover:border-border-strong hover:text-ink-primary"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {cancelError && (
@@ -135,7 +237,7 @@ export function MyBookingsPage() {
             </div>
             <button
               type="button"
-              onClick={() => void fetchBookings()}
+              onClick={() => void fetchBookings(activeTab)}
               className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
             >
               Retry
@@ -144,11 +246,13 @@ export function MyBookingsPage() {
         ) : bookings.length === 0 ? (
           <div className="rounded-2xl border border-border-subtle bg-surface-1 p-12 text-center">
             <h2 className="text-lg font-semibold text-ink-primary">
-              No bookings yet
+              {activeTab === "all"
+                ? "No bookings yet"
+                : `No ${activeTab} bookings`}
             </h2>
             <p className="mt-2 text-sm text-ink-secondary">
-              Explore upcoming concerts, comedy shows, and festivals to book
-              your first seats.
+              Explore upcoming concerts, comedy shows, and cinema premieres to
+              book your seats.
             </p>
             <Link
               to="/"
@@ -166,15 +270,22 @@ export function MyBookingsPage() {
                 linkedEvent?.name ??
                 `Event ${booking.event_id.slice(0, 8)}`;
               const eventVenue = booking.event_venue ?? linkedEvent?.venue;
+              const eventCity = linkedEvent?.city;
+              const venueLabel = [eventVenue, eventCity]
+                .filter(Boolean)
+                .join(", ");
               const eventDate = booking.event_date ?? linkedEvent?.date_time;
               const thumbnailUrl =
-                booking.event_thumbnail_url ?? linkedEvent?.thumbnail_url ?? null;
+                booking.event_thumbnail_url ??
+                linkedEvent?.thumbnail_url ??
+                null;
               const showThumb =
                 Boolean(thumbnailUrl) && !failedThumbnails[booking.id];
               const fallbackGradient = getCategoryGradient(
                 linkedEvent?.category ?? "music"
               );
 
+              const shortRef = `SP-${booking.id.slice(0, 4).toUpperCase()}`;
               const isConfirmed = booking.status === "confirmed";
               const isConfirming = confirmingId === booking.id;
               const isCancelling = cancellingId === booking.id;
@@ -234,10 +345,10 @@ export function MyBookingsPage() {
                           </span>
                         </div>
 
-                        {(eventVenue || eventDate) && (
+                        {(venueLabel || eventDate) && (
                           <p className="text-sm text-ink-secondary">
                             {[
-                              eventVenue,
+                              venueLabel || null,
                               eventDate ? formatDateTime(eventDate) : null,
                             ]
                               .filter(Boolean)
@@ -247,9 +358,9 @@ export function MyBookingsPage() {
 
                         <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-xs text-ink-muted tabular-nums-data">
                           <span>
-                            Ref:{" "}
+                            Ticket ID:{" "}
                             <strong className="font-mono font-semibold text-ink-secondary">
-                              #{booking.id.slice(0, 8).toUpperCase()}
+                              {shortRef}
                             </strong>
                           </span>
                           <span>
@@ -259,9 +370,9 @@ export function MyBookingsPage() {
                             </strong>
                           </span>
                           <span>
-                            Total:{" "}
+                            Total Paid:{" "}
                             <strong className="font-semibold text-ink-primary">
-                              {formatPrice(booking.total_price)}
+                              {formatINR(booking.total_price)}
                             </strong>
                           </span>
                           <span>Booked: {formatDateTime(booking.booked_at)}</span>

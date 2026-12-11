@@ -1,6 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import {
+  Link,
+  NavLink,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+
+const CITY_OPTIONS = [
+  { label: "All Cities", value: "" },
+  { label: "Delhi NCR", value: "Delhi NCR" },
+  { label: "Mumbai", value: "Mumbai" },
+  { label: "Bengaluru", value: "Bengaluru" },
+] as const;
 
 function navLinkClass({ isActive }: { isActive: boolean }): string {
   return [
@@ -15,14 +28,46 @@ function navLinkClass({ isActive }: { isActive: boolean }): string {
 export function Navbar() {
   const { user, isAdmin, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const selectedCity = searchParams.get("city") ?? "";
+
+  const handleCityChange = (city: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (city) {
+      nextParams.set("city", city);
+    } else {
+      nextParams.delete("city");
+    }
+    setMobileMenuOpen(false);
+    if (location.pathname === "/") {
+      setSearchParams(nextParams);
+    } else {
+      const qs = nextParams.toString();
+      navigate(qs ? `/?${qs}` : "/");
+    }
+  };
 
   const handleSearchSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = searchQuery.trim();
+    const nextParams = new URLSearchParams(
+      location.pathname === "/" ? searchParams : undefined
+    );
+    if (trimmed) {
+      nextParams.set("search", trimmed);
+    } else {
+      nextParams.delete("search");
+    }
+    if (selectedCity) {
+      nextParams.set("city", selectedCity);
+    }
     setMobileMenuOpen(false);
-    navigate(trimmed ? `/?search=${encodeURIComponent(trimmed)}` : "/");
+    const qs = nextParams.toString();
+    navigate(qs ? `/?${qs}` : "/");
   };
 
   const handleLogout = () => {
@@ -53,15 +98,45 @@ export function Navbar() {
             </NavLink>
             {user && (
               <NavLink to="/bookings" className={navLinkClass}>
-                View Bookings
+                My Bookings
               </NavLink>
             )}
             {isAdmin && (
               <NavLink to="/admin" className={navLinkClass}>
-                Admin Dashboard
+                Admin
               </NavLink>
             )}
           </nav>
+        </div>
+
+        <div className="hidden md:flex items-center gap-2 rounded-full border border-border-subtle bg-surface-2 px-3 py-1.5">
+          <svg
+            className="h-3.5 w-3.5 shrink-0 text-accent"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <select
+            aria-label="Select city"
+            value={selectedCity}
+            onChange={(e) => handleCityChange(e.target.value)}
+            className="bg-transparent text-xs font-medium text-ink-primary focus:outline-none cursor-pointer"
+          >
+            {CITY_OPTIONS.map((option) => (
+              <option
+                key={option.label}
+                value={option.value}
+                className="bg-surface-2 text-ink-primary"
+              >
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <form
@@ -168,6 +243,25 @@ export function Navbar() {
             />
           </form>
 
+          <div className="mb-3">
+            <label htmlFor="mobile-city-select" className="sr-only">
+              Select city
+            </label>
+            <select
+              id="mobile-city-select"
+              aria-label="Select city mobile"
+              value={selectedCity}
+              onChange={(e) => handleCityChange(e.target.value)}
+              className="w-full rounded-xl border border-border-subtle bg-surface-2 px-3 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none"
+            >
+              {CITY_OPTIONS.map((option) => (
+                <option key={option.label} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
             <NavLink
               to="/"
@@ -183,7 +277,7 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={navLinkClass}
               >
-                View Bookings
+                My Bookings
               </NavLink>
             )}
             {isAdmin && (
@@ -192,7 +286,7 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={navLinkClass}
               >
-                Admin Dashboard
+                Admin
               </NavLink>
             )}
           </nav>

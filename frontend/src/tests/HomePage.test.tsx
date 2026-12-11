@@ -100,10 +100,10 @@ describe("HomePage", () => {
     fireEvent.change(screen.getByLabelText("To Date"), {
       target: { value: "2026-11-30" },
     });
-    fireEvent.change(screen.getByLabelText("Min Price ($)"), {
+    fireEvent.change(screen.getByLabelText("Min Price (₹)"), {
       target: { value: "20" },
     });
-    fireEvent.change(screen.getByLabelText("Max Price ($)"), {
+    fireEvent.change(screen.getByLabelText("Max Price (₹)"), {
       target: { value: "100" },
     });
 
@@ -140,5 +140,42 @@ describe("HomePage", () => {
     expect(
       await screen.findByText("No events match your filters")
     ).toBeInTheDocument();
+  });
+
+  it("toggles between Grid and RA List views and filters Movies and City", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
+
+    renderHomePage();
+    await screen.findByText("Midnight Synthwave Live");
+
+    // Toggle to RA List view
+    fireEvent.click(screen.getByRole("button", { name: "RA List" }));
+    expect(screen.getByTestId("ra-list-view")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^(FRI, 20 NOV 2026|SAT, 21 NOV 2026)$/i)
+    ).toBeInTheDocument();
+
+    // Toggle back to Grid view
+    fireEvent.click(screen.getByRole("button", { name: "Grid" }));
+    expect(screen.queryByTestId("ra-list-view")).not.toBeInTheDocument();
+
+    // Filter by Movies tab
+    fireEvent.click(screen.getByRole("button", { name: "Movies" }));
+    await waitFor(() => {
+      expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
+        media_type: "movie",
+      });
+    });
+
+    // Filter by City dropdown
+    fireEvent.change(screen.getByLabelText("City"), {
+      target: { value: "Delhi NCR" },
+    });
+    await waitFor(() => {
+      expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
+        media_type: "movie",
+        city: "Delhi NCR",
+      });
+    });
   });
 });

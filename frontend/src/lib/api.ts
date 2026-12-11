@@ -2,12 +2,14 @@ import type {
   AdminEventBooking,
   ApiValidationErrorItem,
   Booking,
+  BookingStatus,
   Event,
   EventCreateRequest,
   EventFilters,
   EventUpdateRequest,
   LoginRequest,
   RegisterRequest,
+  SyncSummaryResponse,
   TokenResponse,
   User,
 } from "../types/api";
@@ -200,6 +202,15 @@ function buildEventQueryString(filters?: EventFilters): string {
   if (filters.max_price !== undefined && filters.max_price !== "") {
     params.set("max_price", String(filters.max_price));
   }
+  if (filters.city?.trim()) {
+    params.set("city", filters.city.trim());
+  }
+  if (filters.media_type) {
+    params.set("media_type", filters.media_type);
+  }
+  if (filters.featured !== undefined) {
+    params.set("featured", String(filters.featured));
+  }
 
   const query = params.toString();
   return query ? `?${query}` : "";
@@ -227,7 +238,10 @@ export const eventsApi = {
 };
 
 export const bookingsApi = {
-  list: () => apiClient.get<Booking[]>("/api/bookings"),
+  list: (status?: BookingStatus) => {
+    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    return apiClient.get<Booking[]>(`/api/bookings${query}`);
+  },
   getById: (bookingId: string) =>
     apiClient.get<Booking>(`/api/bookings/${bookingId}`),
   getBookingById: (bookingId: string) =>
@@ -236,5 +250,49 @@ export const bookingsApi = {
     apiClient.post<Booking>(`/api/bookings/${bookingId}/cancel`),
 };
 
+export interface SyncMoviesParams {
+  region?: string;
+  city?: string;
+  limit?: number;
+}
+
+export interface SyncEventsParams {
+  city?: string;
+  country_code?: string;
+  limit?: number;
+}
+
+function buildSyncQuery(
+  params?: Record<string, string | number | undefined>
+): string {
+  if (!params) return "";
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && String(value).trim() !== "") {
+      searchParams.set(key, String(value).trim());
+    }
+  }
+  const query = searchParams.toString();
+  return query ? `?${query}` : "";
+}
+
+export const adminSyncApi = {
+  syncLiveMovies: (params?: SyncMoviesParams) =>
+    apiClient.post<SyncSummaryResponse>(
+      `/api/admin/sync/movies${buildSyncQuery(
+        params as Record<string, string | number | undefined> | undefined
+      )}`
+    ),
+  syncLiveEvents: (params?: SyncEventsParams) =>
+    apiClient.post<SyncSummaryResponse>(
+      `/api/admin/sync/events${buildSyncQuery(
+        params as Record<string, string | number | undefined> | undefined
+      )}`
+    ),
+};
+
+export const getMyBookings = bookingsApi.list;
 export const getBookingById = bookingsApi.getBookingById;
 export const getEventBookings = eventsApi.getEventBookings;
+export const syncLiveMovies = adminSyncApi.syncLiveMovies;
+export const syncLiveEvents = adminSyncApi.syncLiveEvents;

@@ -15,10 +15,12 @@ interface FormValues {
   name: string;
   category: string;
   venue: string;
+  city: string;
   date_time: string;
   ticket_price: string;
   seats_available: string;
   media_type: MediaType;
+  is_featured: boolean;
   thumbnail_url: string;
   video_url: string;
 }
@@ -50,10 +52,12 @@ function getInitialValues(event: Event | null): FormValues {
       name: "",
       category: "",
       venue: "",
+      city: "Delhi NCR",
       date_time: "",
       ticket_price: "",
       seats_available: "",
       media_type: "event",
+      is_featured: false,
       thumbnail_url: "",
       video_url: "",
     };
@@ -63,10 +67,12 @@ function getInitialValues(event: Event | null): FormValues {
     name: event.name,
     category: event.category,
     venue: event.venue,
+    city: event.city ?? "Delhi NCR",
     date_time: toDateTimeLocalValue(event.date_time),
     ticket_price: String(event.ticket_price),
     seats_available: String(event.seats_available),
     media_type: event.media_type ?? "event",
+    is_featured: Boolean(event.is_featured),
     thumbnail_url: event.thumbnail_url ?? "",
     video_url: event.video_url ?? "",
   };
@@ -101,6 +107,13 @@ function validateForm(values: FormValues): FieldErrors {
     errors.venue = "Venue is required.";
   } else if (venue.length > 255) {
     errors.venue = "Venue must be 255 characters or fewer.";
+  }
+
+  const city = values.city.trim();
+  if (!city) {
+    errors.city = "City is required.";
+  } else if (city.length > 100) {
+    errors.city = "City must be 100 characters or fewer.";
   }
 
   if (!values.date_time.trim()) {
@@ -179,7 +192,10 @@ export function EventFormModal({
 
   if (!isOpen) return null;
 
-  const updateField = (field: keyof FormValues, value: string) => {
+  const updateField = <K extends keyof FormValues>(
+    field: K,
+    value: FormValues[K]
+  ) => {
     setValues((prev) => ({ ...prev, [field]: value }));
     if (field === "thumbnail_url") {
       setPreviewError(false);
@@ -205,10 +221,12 @@ export function EventFormModal({
       name: values.name.trim(),
       category: values.category.trim(),
       venue: values.venue.trim(),
+      city: values.city.trim(),
       date_time: new Date(values.date_time).toISOString(),
       ticket_price: Number(values.ticket_price).toFixed(2),
       seats_available: Number(values.seats_available),
       media_type: values.media_type,
+      is_featured: values.is_featured,
       thumbnail_url: values.thumbnail_url.trim() || null,
       video_url: values.video_url.trim() || null,
     };
@@ -353,26 +371,50 @@ export function EventFormModal({
             )}
           </div>
 
-          <div>
-            <label
-              htmlFor="event-venue"
-              className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
-            >
-              Venue
-            </label>
-            <input
-              id="event-venue"
-              type="text"
-              value={values.venue}
-              onChange={(e) => updateField("venue", e.target.value)}
-              placeholder="e.g. Warehouse 9, Brooklyn"
-              className={inputBaseClass}
-            />
-            {fieldErrors.venue && (
-              <p className="mt-1 text-xs text-status-danger">
-                {fieldErrors.venue}
-              </p>
-            )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="event-venue"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+              >
+                Venue
+              </label>
+              <input
+                id="event-venue"
+                type="text"
+                value={values.venue}
+                onChange={(e) => updateField("venue", e.target.value)}
+                placeholder="e.g. Jawaharlal Nehru Stadium"
+                className={inputBaseClass}
+              />
+              {fieldErrors.venue && (
+                <p className="mt-1 text-xs text-status-danger">
+                  {fieldErrors.venue}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="event-city"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+              >
+                City
+              </label>
+              <input
+                id="event-city"
+                type="text"
+                value={values.city}
+                onChange={(e) => updateField("city", e.target.value)}
+                placeholder="e.g. Delhi NCR"
+                className={inputBaseClass}
+              />
+              {fieldErrors.city && (
+                <p className="mt-1 text-xs text-status-danger">
+                  {fieldErrors.city}
+                </p>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -402,7 +444,7 @@ export function EventFormModal({
                 htmlFor="event-price"
                 className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-secondary"
               >
-                Ticket Price ($)
+                Price (₹)
               </label>
               <input
                 id="event-price"
@@ -411,7 +453,7 @@ export function EventFormModal({
                 step="0.01"
                 value={values.ticket_price}
                 onChange={(e) => updateField("ticket_price", e.target.value)}
-                placeholder="49.99"
+                placeholder="1499"
                 className={`${inputBaseClass} tabular-nums-data`}
               />
               {fieldErrors.ticket_price && (
@@ -539,6 +581,22 @@ export function EventFormModal({
                 {fieldErrors.video_url}
               </p>
             )}
+          </div>
+
+          <div className="flex items-center gap-2.5 rounded-xl border border-border-subtle bg-surface-2 px-3.5 py-2.5">
+            <input
+              id="event-featured"
+              type="checkbox"
+              checked={values.is_featured}
+              onChange={(e) => updateField("is_featured", e.target.checked)}
+              className="h-4 w-4 rounded border-border-strong bg-surface-1 text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="event-featured"
+              className="text-sm font-medium text-ink-primary cursor-pointer"
+            >
+              Featured in Carousel
+            </label>
           </div>
 
           <div className="flex items-center justify-end gap-3 border-t border-border-subtle pt-4">

@@ -1,3 +1,5 @@
+import { formatINR } from "./currency";
+
 const CATEGORY_GRADIENTS: Record<string, string> = {
   music: "from-rose-950 via-fuchsia-950 to-surface-2",
   comedy: "from-amber-950 via-orange-950 to-surface-2",
@@ -50,14 +52,7 @@ export function formatDateTime(isoString: string): string {
   }).format(date);
 }
 
-/** Format a numeric or string price into USD currency with 2 decimal places. */
+/** Format a numeric or string price into Indian Rupee currency. */
 export function formatPrice(amount: string | number): string {
-  const numeric = typeof amount === "number" ? amount : Number(amount);
-  if (!Number.isFinite(numeric)) return "$0.00";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(numeric);
+  return formatINR(amount);
 }

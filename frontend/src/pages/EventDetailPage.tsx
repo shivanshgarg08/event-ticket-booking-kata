@@ -3,11 +3,11 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { VideoPreviewModal } from "../components/VideoPreviewModal";
 import { useAuth } from "../context/AuthContext";
 import { ApiError, eventsApi } from "../lib/api";
+import { formatINR } from "../lib/currency";
 import {
   formatDateTime,
   formatEventDate,
   formatEventTime,
-  formatPrice,
   getCategoryGradient,
 } from "../lib/format";
 import type { Booking, Event } from "../types/api";
@@ -246,7 +246,9 @@ export function EventDetailPage() {
                   <span className="block text-[10px] uppercase tracking-wider text-ink-muted">
                     Venue
                   </span>
-                  <span className="font-medium">{event.venue}</span>
+                  <span className="font-medium">
+                    {event.city ? `${event.venue} · ${event.city}` : event.venue}
+                  </span>
                 </div>
               </div>
             </div>
@@ -285,7 +287,7 @@ export function EventDetailPage() {
                   Ticket Price
                 </dt>
                 <dd className="mt-1 text-lg font-bold text-ink-primary tabular-nums-data">
-                  {formatPrice(event.ticket_price)}
+                  {formatINR(event.ticket_price)}
                 </dd>
               </div>
               <div className="rounded-xl border border-border-subtle bg-surface-2 p-4">
@@ -328,7 +330,7 @@ export function EventDetailPage() {
                   Price per ticket
                 </p>
                 <p className="mt-0.5 text-2xl font-bold text-ink-primary tabular-nums-data">
-                  {formatPrice(event.ticket_price)}
+                  {formatINR(event.ticket_price)}
                 </p>
               </div>
               <span
@@ -366,7 +368,7 @@ export function EventDetailPage() {
                 <p className="mt-1 text-xs text-ink-secondary tabular-nums-data">
                   {confirmedBooking.tickets}{" "}
                   {confirmedBooking.tickets === 1 ? "ticket" : "tickets"} ·
-                  Total {formatPrice(confirmedBooking.total_price)}
+                  Total {formatINR(confirmedBooking.total_price)}
                 </p>
                 <Link
                   to="/bookings"
@@ -427,7 +429,7 @@ export function EventDetailPage() {
                   data-testid="booking-total"
                   className="text-xl font-bold text-ink-primary tabular-nums-data"
                 >
-                  {isSoldOut ? "$0.00" : formatPrice(totalAmount)}
+                  {isSoldOut ? "₹0" : formatINR(totalAmount)}
                 </span>
               </div>
 

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { formatINR } from "../lib/currency";
 import {
   formatEventDate,
   formatEventTime,
-  formatPrice,
   getCategoryGradient,
 } from "../lib/format";
 import type { Event } from "../types/api";
@@ -48,6 +48,7 @@ export function EventCard({ event }: EventCardProps) {
   }, [event.thumbnail_url]);
 
   const showThumbnail = Boolean(event.thumbnail_url) && !imgError;
+  const isMovie = event.media_type === "movie";
 
   return (
     <Link
@@ -55,7 +56,9 @@ export function EventCard({ event }: EventCardProps) {
       className="group flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface-2 no-underline"
     >
       <div
-        className={`relative aspect-video w-full overflow-hidden bg-gradient-to-br ${gradient}`}
+        className={`relative w-full overflow-hidden bg-gradient-to-br ${gradient} ${
+          isMovie ? "aspect-[2/3]" : "aspect-video"
+        }`}
       >
         {showThumbnail && (
           <img
@@ -73,9 +76,20 @@ export function EventCard({ event }: EventCardProps) {
 
         <div className="relative z-10 flex h-full flex-col justify-between p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-primary backdrop-blur-sm">
-              {event.category}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-primary backdrop-blur-sm">
+                {event.category}
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-sm ${
+                  isMovie
+                    ? "border-accent/40 bg-accent/20 text-ink-primary"
+                    : "border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
+                }`}
+              >
+                {isMovie ? "Movie" : "Live"}
+              </span>
+            </div>
             <div className="flex items-center gap-1.5">
               {event.video_url && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[11px] font-semibold text-ink-primary backdrop-blur-sm">
@@ -90,9 +104,6 @@ export function EventCard({ event }: EventCardProps) {
                   Trailer
                 </span>
               )}
-              <span className="rounded-md bg-black/45 px-2 py-0.5 font-mono text-[11px] text-ink-secondary backdrop-blur-sm">
-                {event.event_code}
-              </span>
             </div>
           </div>
 
@@ -113,7 +124,7 @@ export function EventCard({ event }: EventCardProps) {
             {event.name}
           </h2>
           <p className="mt-1.5 line-clamp-1 text-sm text-ink-secondary">
-            {event.venue}
+            {event.city ? `${event.venue} · ${event.city}` : event.venue}
           </p>
         </div>
 
@@ -123,7 +134,7 @@ export function EventCard({ event }: EventCardProps) {
               From
             </span>
             <span className="text-base font-bold text-ink-primary tabular-nums-data">
-              {formatPrice(event.ticket_price)}
+              {formatINR(event.ticket_price)}
             </span>
           </div>
 

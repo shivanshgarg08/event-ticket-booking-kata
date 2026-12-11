@@ -17,6 +17,11 @@ vi.mock("../lib/api", async (importOriginal) => {
       delete: vi.fn(),
       getEventBookings: vi.fn(),
     },
+    adminSyncApi: {
+      ...actual.adminSyncApi,
+      syncLiveMovies: vi.fn(),
+      syncLiveEvents: vi.fn(),
+    },
   };
 });
 
@@ -86,7 +91,7 @@ describe("AdminDashboardPage", () => {
     expect(screen.getByTestId("kpi-total-seats")).toHaveTextContent("128");
     expect(screen.getByTestId("kpi-sold-out")).toHaveTextContent("1");
     expect(screen.getByTestId("kpi-inventory-value")).toHaveTextContent(
-      "$6,800.00"
+      "₹6,800"
     );
 
     expect(screen.getByText("MUS-101")).toBeInTheDocument();
@@ -143,7 +148,7 @@ describe("AdminDashboardPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/date & time/i), {
       target: { value: "2026-12-15T18:00" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+    fireEvent.change(within(dialog).getByLabelText(/price \(₹\)/i), {
       target: { value: "25" },
     });
     fireEvent.change(within(dialog).getByLabelText(/seats available/i), {
@@ -200,7 +205,7 @@ describe("AdminDashboardPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/event name/i), {
       target: { value: "Midnight Synthwave Encore" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+    fireEvent.change(within(dialog).getByLabelText(/price \(₹\)/i), {
       target: { value: "65" },
     });
 
@@ -222,7 +227,7 @@ describe("AdminDashboardPage", () => {
     expect(
       await screen.findByText("Midnight Synthwave Encore")
     ).toBeInTheDocument();
-    expect(screen.getByText("$65.00")).toBeInTheDocument();
+    expect(screen.getByText("₹65")).toBeInTheDocument();
   });
 
   it("confirms and deletes an event, updating table and KPIs immediately", async () => {
@@ -285,7 +290,7 @@ describe("AdminDashboardPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/date & time/i), {
       target: { value: "2026-12-20T20:00" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+    fireEvent.change(within(dialog).getByLabelText(/price \(₹\)/i), {
       target: { value: "40" },
     });
     fireEvent.change(within(dialog).getByLabelText(/seats available/i), {
@@ -333,7 +338,7 @@ describe("AdminDashboardPage", () => {
     expect(apiModule.eventsApi.getEventBookings).toHaveBeenCalledWith("ev-1");
     expect(await within(modal).findByText("Alice Johnson")).toBeInTheDocument();
     expect(within(modal).getByText("alice@example.com")).toBeInTheDocument();
-    expect(within(modal).getByText("$100.00")).toBeInTheDocument();
+    expect(within(modal).getByText("₹100")).toBeInTheDocument();
 
     fireEvent.click(
       within(modal).getByRole("button", { name: /close bookings modal/i })
@@ -383,7 +388,7 @@ describe("AdminDashboardPage", () => {
     fireEvent.change(within(dialog).getByLabelText(/date & time/i), {
       target: { value: "2026-12-20T20:00" },
     });
-    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+    fireEvent.change(within(dialog).getByLabelText(/price \(₹\)/i), {
       target: { value: "18" },
     });
     fireEvent.change(within(dialog).getByLabelText(/seats available/i), {
@@ -416,5 +421,40 @@ describe("AdminDashboardPage", () => {
         })
       );
     });
+  });
+
+  it("syncs live movies and shows summary, and handles 503 error banner", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
+    vi.mocked(apiModule.adminSyncApi.syncLiveMovies).mockResolvedValueOnce({
+      source: "tmdb",
+      created: 4,
+      updated: 2,
+      skipped: 0,
+      total_processed: 6,
+    });
+    vi.mocked(apiModule.adminSyncApi.syncLiveEvents).mockRejectedValueOnce(
+      new apiModule.ApiError(503, "Ticketmaster API key is not configured")
+    );
+
+    renderAdminDashboard();
+    await screen.findByText("Midnight Synthwave Live");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /sync live movies \(tmdb\)/i })
+    );
+
+    const statusBanner = await screen.findByRole("status");
+    expect(statusBanner).toHaveTextContent(/4 created/i);
+    expect(statusBanner).toHaveTextContent(/2 updated/i);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /sync live events \(ticketmaster\)/i })
+    );
+
+    const alertBanner = await screen.findByRole("alert");
+    expect(alertBanner).toHaveTextContent(/503/i);
+    expect(alertBanner).toHaveTextContent(
+      /ticketmaster api key is not configured/i
+    );
   });
 });
