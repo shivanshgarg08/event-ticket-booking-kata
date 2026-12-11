@@ -4,17 +4,38 @@ A full-stack **StagePass** Event Ticket Booking & Discovery Platform built for t
 
 ---
 
+
 ## Live Demo
 
-- **Frontend (Vercel):** `https://<your-vercel-app>.vercel.app`
-- **Note:** The free-tier Render backend may take ~30 seconds to wake up on the first request after inactivity.
+- **Frontend (Vercel):** https://stagepass-app.vercel.app
+- **API Docs (Swagger / Render):** https://stagepass-api-io3n.onrender.com/docs
+- **Note:** The free-tier Render backend may take ~30–50 seconds to wake up on the first request after inactivity.
 
 ### Demo Credentials
+## Screenshots
+
+### Desktop Experience
+
+| Event Discovery & Hero Carousel | Chronological RA List View & Filters |
+| :---: | :---: |
+| ![Home Discovery](docs/screenshots/01-home-discovery.jpg) | ![RA List View](docs/screenshots/02-ra-list-view.jpg) |
+
+| Event Details & Seat Booking | My Bookings & Digital Ticket Passes |
+| :---: | :---: |
+| ![Event Booking](docs/screenshots/03-event-booking.jpg) | ![My Bookings](docs/screenshots/04-my-bookings.jpg) |
+
+### Mobile Responsive View
+
+<p align="center">
+  <img src="docs/screenshots/05-mobile-view.jpg" alt="StagePass Mobile View" width="320" />
+</p>
+
+---
 
 | Role | Email | Password |
 | --- | --- | --- |
 | **User** | `user@eventkata.dev` | `UserPass123!` |
-| **Admin** | `admin@eventkata.dev` | `AdminPass123!` |
+| **Admin** | `admin@eventkata.dev` | `AdminPass123!` | 
 
 ---
 
