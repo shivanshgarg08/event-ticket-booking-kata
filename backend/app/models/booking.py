@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -12,9 +13,13 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
+
+if TYPE_CHECKING:
+    from app.models.event import Event
+    from app.models.user import User
 
 
 class Booking(Base):
@@ -61,3 +66,6 @@ class Booking(Base):
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
     )
+
+    user: Mapped["User"] = relationship()
+    event: Mapped["Event"] = relationship()

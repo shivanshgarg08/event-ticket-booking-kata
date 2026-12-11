@@ -46,6 +46,9 @@ def _build_demo_events(now: datetime) -> list[dict[str, object]]:
             "date_time": now + timedelta(days=5, hours=3),
             "ticket_price": Decimal("49.50"),
             "seats_available": 120,
+            "thumbnail_url": "https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?auto=format&fit=crop&w=1200&q=80",
+            "video_url": "https://www.youtube.com/watch?v=4NRXx6U8ABQ",
+            "media_type": "event",
         },
         {
             "event_code": "EVT-COMEDY-002",
@@ -55,6 +58,9 @@ def _build_demo_events(now: datetime) -> list[dict[str, object]]:
             "date_time": now + timedelta(days=8, hours=4),
             "ticket_price": Decimal("28.00"),
             "seats_available": 4,
+            "thumbnail_url": "https://images.unsplash.com/photo-1585699324551-f6c309eedeca?auto=format&fit=crop&w=1200&q=80",
+            "video_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "media_type": "event",
         },
         {
             "event_code": "EVT-TECH-003",
@@ -64,6 +70,9 @@ def _build_demo_events(now: datetime) -> list[dict[str, object]]:
             "date_time": now + timedelta(days=14, hours=1),
             "ticket_price": Decimal("149.00"),
             "seats_available": 85,
+            "thumbnail_url": "https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1200&q=80",
+            "video_url": "https://www.youtube.com/watch?v=aircAruvnKk",
+            "media_type": "event",
         },
         {
             "event_code": "EVT-ARTS-004",
@@ -73,6 +82,9 @@ def _build_demo_events(now: datetime) -> list[dict[str, object]]:
             "date_time": now + timedelta(days=10, hours=2),
             "ticket_price": Decimal("35.00"),
             "seats_available": 0,
+            "thumbnail_url": "https://images.unsplash.com/photo-1518998053901-5348d3961a04?auto=format&fit=crop&w=1200&q=80",
+            "video_url": None,
+            "media_type": "event",
         },
         {
             "event_code": "EVT-SPORTS-005",
@@ -82,6 +94,9 @@ def _build_demo_events(now: datetime) -> list[dict[str, object]]:
             "date_time": now + timedelta(days=18, hours=5),
             "ticket_price": Decimal("75.00"),
             "seats_available": 200,
+            "thumbnail_url": "https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=1200&q=80",
+            "video_url": None,
+            "media_type": "event",
         },
         {
             "event_code": "EVT-FEST-006",
@@ -91,6 +106,9 @@ def _build_demo_events(now: datetime) -> list[dict[str, object]]:
             "date_time": now + timedelta(days=25, hours=6),
             "ticket_price": Decimal("115.00"),
             "seats_available": 350,
+            "thumbnail_url": "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=1200&q=80",
+            "video_url": "https://www.youtube.com/watch?v=21X5lGlDOfg",
+            "media_type": "event",
         },
     ]
 
@@ -127,6 +145,10 @@ def seed_events(db: Session) -> tuple[int, int]:
             select(Event).where(Event.event_code == item["event_code"])
         )
         if existing is not None:
+            if existing.thumbnail_url is None:
+                existing.thumbnail_url = item["thumbnail_url"]  # type: ignore[assignment]
+                existing.video_url = item["video_url"]  # type: ignore[assignment]
+                existing.media_type = item["media_type"]  # type: ignore[assignment]
             skipped += 1
             continue
 

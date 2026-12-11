@@ -1,8 +1,20 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _validate_http_url(value: str | None) -> str | None:
+    """Validate that a non-null URL uses http:// or https:// with a network host."""
+    if value is None:
+        return None
+    parsed = urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("URL must be a valid http:// or https:// URL")
+    return value
 
 
 class EventCreate(BaseModel):
@@ -15,6 +27,14 @@ class EventCreate(BaseModel):
     date_time: datetime
     ticket_price: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
     seats_available: int = Field(ge=0)
+    thumbnail_url: str | None = None
+    video_url: str | None = None
+    media_type: Literal["event", "movie"] = "event"
+
+    @field_validator("thumbnail_url", "video_url")
+    @classmethod
+    def validate_media_urls(cls, value: str | None) -> str | None:
+        return _validate_http_url(value)
 
 
 class EventUpdate(BaseModel):
@@ -27,6 +47,14 @@ class EventUpdate(BaseModel):
     date_time: datetime | None = None
     ticket_price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
     seats_available: int | None = Field(default=None, ge=0)
+    thumbnail_url: str | None = None
+    video_url: str | None = None
+    media_type: Literal["event", "movie"] | None = None
+
+    @field_validator("thumbnail_url", "video_url")
+    @classmethod
+    def validate_media_urls(cls, value: str | None) -> str | None:
+        return _validate_http_url(value)
 
 
 class EventResponse(BaseModel):
@@ -42,5 +70,8 @@ class EventResponse(BaseModel):
     date_time: datetime
     ticket_price: Decimal
     seats_available: int
+    thumbnail_url: str | None = None
+    video_url: str | None = None
+    media_type: Literal["event", "movie"] = "event"
     created_at: datetime
     updated_at: datetime

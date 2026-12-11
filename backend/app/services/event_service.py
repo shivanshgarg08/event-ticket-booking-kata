@@ -28,6 +28,9 @@ def create_event(db: Session, payload: EventCreate) -> Event:
         date_time=payload.date_time,
         ticket_price=payload.ticket_price,
         seats_available=payload.seats_available,
+        thumbnail_url=payload.thumbnail_url,
+        video_url=payload.video_url,
+        media_type=payload.media_type,
     )
     db.add(event)
     try:

@@ -11,7 +11,11 @@ from app.db.session import get_db
 from app.models.booking import Booking
 from app.models.event import Event
 from app.models.user import User
-from app.schemas.booking import BookingCreate, BookingResponse
+from app.schemas.booking import (
+    AdminEventBookingResponse,
+    BookingCreate,
+    BookingResponse,
+)
 from app.schemas.event import EventCreate, EventResponse, EventUpdate
 from app.services import booking_service, event_service
 
@@ -99,3 +103,13 @@ def book_event(
         event_id=event_id,
         payload=payload,
     )
+
+
+@router.get("/{event_id}/bookings", response_model=list[AdminEventBookingResponse])
+def list_event_bookings(
+    event_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+) -> list[Booking]:
+    """List all attendee bookings for an event (admin only)."""
+    return booking_service.list_event_bookings(db, event_id=event_id)

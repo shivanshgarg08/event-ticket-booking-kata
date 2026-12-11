@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.booking import Booking
 from app.models.event import Event
@@ -49,15 +49,65 @@ def create_booking(
     )
     db.add(booking)
     db.commit()
-    db.refresh(booking)
-    return booking
+    loaded = db.scalar(
+        select(Booking)
+        .options(joinedload(Booking.event))
+        .where(Booking.id == booking.id)
+    )
+    assert loaded is not None
+    return loaded
 
 
 def list_user_bookings(db: Session, *, user_id: uuid.UUID) -> list[Booking]:
     """Return all bookings for the given user ordered newest-first."""
     stmt = (
         select(Booking)
+        .options(joinedload(Booking.event))
         .where(Booking.user_id == user_id)
+        .order_by(Booking.booked_at.desc())
+    )
+    return list(db.scalars(stmt).all())
+
+
+def get_booking_by_id(
+    db: Session,
+    *,
+    booking_id: uuid.UUID,
+    current_user: User,
+) -> Booking:
+    """Fetch a single booking by UUID, enforcing owner or admin access."""
+    booking = db.scalar(
+        select(Booking)
+        .options(joinedload(Booking.event))
+        .where(Booking.id == booking_id)
+    )
+    if booking is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Booking not found",
+        )
+
+    if booking.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to view this booking",
+        )
+    return booking
+
+
+def list_event_bookings(db: Session, *, event_id: uuid.UUID) -> list[Booking]:
+    """Return all bookings for an event with user and event details (admin)."""
+    event = db.scalar(select(Event).where(Event.id == event_id))
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event not found",
+        )
+
+    stmt = (
+        select(Booking)
+        .options(joinedload(Booking.event), joinedload(Booking.user))
+        .where(Booking.event_id == event_id)
         .order_by(Booking.booked_at.desc())
     )
     return list(db.scalars(stmt).all())
@@ -102,5 +152,10 @@ def cancel_booking(
 
     booking.status = "cancelled"
     db.commit()
-    db.refresh(booking)
-    return booking
+    loaded = db.scalar(
+        select(Booking)
+        .options(joinedload(Booking.event))
+        .where(Booking.id == booking.id)
+    )
+    assert loaded is not None
+    return loaded

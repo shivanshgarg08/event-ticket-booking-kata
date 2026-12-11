@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, Integer, Numeric, String, func
+from sqlalchemy import CheckConstraint, DateTime, Integer, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,6 +16,7 @@ class Event(Base):
     __table_args__ = (
         CheckConstraint("ticket_price >= 0", name="ck_events_ticket_price_non_negative"),
         CheckConstraint("seats_available >= 0", name="ck_events_seats_available_non_negative"),
+        CheckConstraint("media_type IN ('event', 'movie')", name="ck_events_media_type_valid"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -39,6 +40,14 @@ class Event(Base):
     )
     ticket_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     seats_available: Mapped[int] = mapped_column(Integer, nullable=False)
+    thumbnail_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    video_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    media_type: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="event",
+        server_default="event",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

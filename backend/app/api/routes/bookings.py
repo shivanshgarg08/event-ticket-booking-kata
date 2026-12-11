@@ -23,6 +23,20 @@ def list_bookings(
     return booking_service.list_user_bookings(db, user_id=current_user.id)
 
 
+@router.get("/{booking_id}", response_model=BookingResponse)
+def get_booking(
+    booking_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> Booking:
+    """Retrieve a single booking by UUID (owner or admin)."""
+    return booking_service.get_booking_by_id(
+        db,
+        booking_id=booking_id,
+        current_user=current_user,
+    )
+
+
 @router.post("/{booking_id}/cancel", response_model=BookingResponse)
 def cancel_booking(
     booking_id: uuid.UUID,
