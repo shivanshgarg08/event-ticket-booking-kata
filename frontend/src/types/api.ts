@@ -1,0 +1,69 @@
+export type UserRole = "user" | "admin";
+
+export interface User {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole | string;
+  created_at: string;
+}
+
+export interface RegisterRequest {
+  email: string;
+  full_name: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: string;
+}
+
+export interface Event {
+  id: string;
+  event_code: string;
+  name: string;
+  venue: string;
+  category: string;
+  date_time: string;
+  ticket_price: string;
+  seats_available: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EventFilters {
+  search?: string;
+  category?: string;
+  date_from?: string;
+  date_to?: string;
+  min_price?: number | string;
+  max_price?: number | string;
+}
+
+export type BookingStatus = "confirmed" | "cancelled";
+
+export interface Booking {
+  id: string;
+  user_id: string;
+  event_id: string;
+  tickets: number;
+  total_price: string;
+  status: BookingStatus | string;
+  booked_at: string;
+}
+
+export interface ApiValidationErrorItem {
+  loc?: Array<string | number>;
+  msg: string;
+  type?: string;
+}
+
+export interface ApiErrorResponse {
+  detail: string | ApiValidationErrorItem[];
+}

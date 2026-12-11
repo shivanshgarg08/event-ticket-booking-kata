@@ -1,0 +1,173 @@
+import type {
+  ApiValidationErrorItem,
+  LoginRequest,
+  RegisterRequest,
+  TokenResponse,
+  User,
+} from "../types/api";
+
+const DEFAULT_API_BASE_URL = "http://localhost:8000";
+
+export const TOKEN_STORAGE_KEY = "etb_access_token";
+
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
+).replace(/\/+$/, "");
+
+/** Read the persisted JWT access token from localStorage. */
+export function getStoredToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the JWT access token in localStorage. */
+export function setStoredToken(token: string): void {
+  try {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage quota / restricted environment errors.
+  }
+}
+
+/** Remove the persisted JWT access token from localStorage. */
+export function clearStoredToken(): void {
+  try {
+    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+/** Structured error thrown when an API request returns a non-2xx response. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly details?: ApiValidationErrorItem[] | unknown;
+
+  constructor(
+    status: number,
+    message: string,
+    details?: ApiValidationErrorItem[] | unknown
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export interface ApiRequestOptions
+  extends Omit<RequestInit, "body" | "headers"> {
+  /** Override token attached as Bearer header; pass null to omit auth header. */
+  token?: string | null;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
+function parseErrorMessage(
+  status: number,
+  payload: unknown
+): { message: string; details?: unknown } {
+  if (payload && typeof payload === "object" && "detail" in payload) {
+    const detail = (payload as { detail: unknown }).detail;
+    if (typeof detail === "string" && detail.trim().length > 0) {
+      return { message: detail };
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const messages = detail
+        .map((item) => (item && typeof item.msg === "string" ? item.msg : null))
+        .filter((msg): msg is string => Boolean(msg));
+      return {
+        message:
+          messages.length > 0
+            ? messages.join(", ")
+            : `Request failed (${status})`,
+        details: detail,
+      };
+    }
+    return { message: `Request failed (${status})`, details: detail };
+  }
+  return { message: `Request failed with status ${status}` };
+}
+
+/** Centralized fetch wrapper with automatic Bearer JWT attachment and error parsing. */
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions = {}
+): Promise<T> {
+  const { token, body, headers = {}, ...rest } = options;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+
+  const requestHeaders: Record<string, string> = {
+    Accept: "application/json",
+    ...headers,
+  };
+
+  const authToken = token === undefined ? getStoredToken() : token;
+  if (authToken) {
+    requestHeaders.Authorization = `Bearer ${authToken}`;
+  }
+
+  let serializedBody: BodyInit | undefined;
+  if (body !== undefined) {
+    requestHeaders["Content-Type"] = "application/json";
+    serializedBody = JSON.stringify(body);
+  }
+
+  const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+    ...rest,
+    headers: requestHeaders,
+    body: serializedBody,
+  });
+
+  if (!response.ok) {
+    let payload: unknown = null;
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      payload = await response.json().catch(() => null);
+    }
+    const { message, details } = parseErrorMessage(response.status, payload);
+    throw new ApiError(response.status, message, details);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export const apiClient = {
+  get: <T>(path: string, options?: Omit<ApiRequestOptions, "method" | "body">) =>
+    apiRequest<T>(path, { ...options, method: "GET" }),
+  post: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<ApiRequestOptions, "method" | "body">
+  ) => apiRequest<T>(path, { ...options, method: "POST", body }),
+  put: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<ApiRequestOptions, "method" | "body">
+  ) => apiRequest<T>(path, { ...options, method: "PUT", body }),
+  patch: <T>(
+    path: string,
+    body?: unknown,
+    options?: Omit<ApiRequestOptions, "method" | "body">
+  ) => apiRequest<T>(path, { ...options, method: "PATCH", body }),
+  delete: <T>(
+    path: string,
+    options?: Omit<ApiRequestOptions, "method" | "body">
+  ) => apiRequest<T>(path, { ...options, method: "DELETE" }),
+};
+
+export const authApi = {
+  register: (payload: RegisterRequest) =>
+    apiClient.post<User>("/api/auth/register", payload, { token: null }),
+  login: (payload: LoginRequest) =>
+    apiClient.post<TokenResponse>("/api/auth/login", payload, { token: null }),
+  me: (token?: string) =>
+    apiClient.get<User>("/api/auth/me", token ? { token } : undefined),
+};
