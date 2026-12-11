@@ -92,7 +92,7 @@ describe("HeroCarousel", () => {
     ).toBeInTheDocument();
   });
 
-  it("auto-advances after 6000ms and pauses on mouseEnter", () => {
+  it("auto-advances after 2000ms and pauses on mouseEnter", () => {
     vi.useFakeTimers();
 
     render(
@@ -109,7 +109,7 @@ describe("HeroCarousel", () => {
     const carousel = screen.getByRole("region", { name: "Featured events" });
     fireEvent.mouseEnter(carousel);
     act(() => {
-      vi.advanceTimersByTime(6500);
+      vi.advanceTimersByTime(2500);
     });
     expect(
       screen.getByRole("heading", { name: "Pushpa 2: The Rule" })
@@ -118,7 +118,7 @@ describe("HeroCarousel", () => {
     // Unhover resumes auto-advance
     fireEvent.mouseLeave(carousel);
     act(() => {
-      vi.advanceTimersByTime(6000);
+      vi.advanceTimersByTime(2000);
     });
     expect(
       screen.getByRole("heading", { name: "Seedhe Maut Live" })

@@ -742,3 +742,89 @@ def test_get_related_events_returns_up_to_4_and_404_for_unknown(
 
     not_found_res = client.get(f"/api/events/{uuid.uuid4()}/related")
     assert not_found_res.status_code == 404
+
+
+def test_get_related_events_strict_category_filtering_and_city_ranking(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events/{id}/related strictly filters by category and prioritizes same-city matches."""
+    target_movie = _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-MOV-1",
+        city="Mumbai",
+        category="Movies",
+        media_type="movie",
+        date_time="2027-07-01T19:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-MOV-OTHER-CITY",
+        city="Delhi NCR",
+        category="Movies",
+        media_type="movie",
+        date_time="2027-07-02T19:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-MOV-SAME-CITY",
+        city="Mumbai",
+        category="Movies",
+        media_type="movie",
+        date_time="2027-07-05T19:00:00Z",
+    )
+    # Same city but different categories — must NEVER be included
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-MUS-SAME-CITY",
+        city="Mumbai",
+        category="Music",
+        date_time="2027-07-02T20:00:00Z",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-COM-SAME-CITY",
+        city="Mumbai",
+        category="Comedy",
+        date_time="2027-07-03T20:00:00Z",
+    )
+
+    movie_res = client.get(f"/api/events/{target_movie['id']}/related")
+    assert movie_res.status_code == 200
+    movie_related = movie_res.json()
+    assert [e["event_code"] for e in movie_related] == [
+        "REL-MOV-SAME-CITY",
+        "REL-MOV-OTHER-CITY",
+    ]
+    assert all(e["category"] == "Movies" for e in movie_related)
+
+    # Comedy event returns only Comedy events (excluding same-city Music/Movies)
+    target_comedy = _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-COM-TARGET",
+        city="Mumbai",
+        category="Comedy",
+        date_time="2027-07-01T20:00:00Z",
+    )
+    comedy_res = client.get(f"/api/events/{target_comedy['id']}/related")
+    assert comedy_res.status_code == 200
+    assert [e["event_code"] for e in comedy_res.json()] == ["REL-COM-SAME-CITY"]
+
+    # Unique category with no other events returns 200 with []
+    solo_sports = _create_event(
+        client,
+        admin_auth_headers,
+        event_code="REL-SPO-SOLO",
+        city="Mumbai",
+        category="Sports",
+        date_time="2027-07-10T18:00:00Z",
+    )
+    sports_res = client.get(f"/api/events/{solo_sports['id']}/related")
+    assert sports_res.status_code == 200
+    assert sports_res.json() == []

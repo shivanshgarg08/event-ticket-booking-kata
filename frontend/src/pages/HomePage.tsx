@@ -392,8 +392,38 @@ export function HomePage() {
     [events]
   );
 
+  const { movieEvents, liveEvents, featuredMoviesShelf } = useMemo(() => {
+    const movies: Event[] = [];
+    const live: Event[] = [];
+    for (const ev of events) {
+      if (ev.media_type === "movie") {
+        movies.push(ev);
+      } else {
+        live.push(ev);
+      }
+    }
+
+    const seenTitles = new Set<string>();
+    const uniqueMovies: Event[] = [];
+    for (const movie of movies) {
+      const normalizedTitle = movie.name.trim().toLowerCase();
+      if (!seenTitles.has(normalizedTitle)) {
+        seenTitles.add(normalizedTitle);
+        uniqueMovies.push(movie);
+      }
+    }
+
+    return {
+      movieEvents: movies,
+      liveEvents: live,
+      featuredMoviesShelf: uniqueMovies.slice(0, 5),
+    };
+  }, [events]);
+
+  const isAllCategory = !category || category === "All";
+
   return (
-    <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <section className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
       {/* Featured Hero Carousel or Compact Banner */}
       {featuredEvents.length > 0 ? (
         <HeroCarousel
@@ -417,7 +447,7 @@ export function HomePage() {
       )}
 
       {/* Category Pills & View Toggle */}
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           className="flex items-center gap-2 overflow-x-auto pb-1"
           role="group"
@@ -477,7 +507,7 @@ export function HomePage() {
       </div>
 
       {/* Consumer Discovery Toolbar */}
-      <div className="mt-4 rounded-2xl border border-border-subtle bg-surface-1 p-4">
+      <div className="rounded-2xl border border-border-subtle bg-surface-1 p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           {/* Quick Filter Chips */}
           <div
@@ -814,7 +844,7 @@ export function HomePage() {
       </div>
 
       {/* Results Area */}
-      <div className="mt-8">
+      <div>
         {isLoading ? (
           <EventGridSkeleton />
         ) : error ? (
@@ -856,11 +886,71 @@ export function HomePage() {
             )}
           </div>
         ) : viewMode === "grid" ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {events.map((event) => (
-              <EventCard key={event.id} event={event} />
-            ))}
-          </div>
+          isAllCategory && movieEvents.length > 0 ? (
+            <div className="space-y-8">
+              <div>
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="text-lg font-bold tracking-tight text-ink-primary">
+                    Now Showing (Movies)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => updateParams({ category: "Movies" })}
+                    className="text-xs font-semibold text-accent transition-colors hover:text-accent-hover"
+                  >
+                    {`View all movies (${movieEvents.length}) →`}
+                  </button>
+                </div>
+                <div
+                  className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+                  data-testid="movies-grid"
+                >
+                  {featuredMoviesShelf.map((event) => (
+                    <EventCard key={event.id} event={event} variant="movie" />
+                  ))}
+                </div>
+              </div>
+
+              {liveEvents.length > 0 && (
+                <div className="border-t border-white/10 pt-6">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-lg font-bold tracking-tight text-ink-primary">
+                      Live Events &amp; Experiences
+                    </h2>
+                    <span className="text-xs font-medium text-ink-muted tabular-nums-data">
+                      {`${liveEvents.length} ${liveEvents.length === 1 ? "event" : "events"}`}
+                    </span>
+                  </div>
+                  <div
+                    className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
+                    data-testid="events-grid"
+                  >
+                    {liveEvents.map((event) => (
+                      <EventCard key={event.id} event={event} variant="event" />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : category === "Movies" ? (
+            <div
+              className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+              data-testid="movies-grid"
+            >
+              {events.map((event) => (
+                <EventCard key={event.id} event={event} variant="movie" />
+              ))}
+            </div>
+          ) : (
+            <div
+              className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
+              data-testid="events-grid"
+            >
+              {events.map((event) => (
+                <EventCard key={event.id} event={event} variant="event" />
+              ))}
+            </div>
+          )
         ) : (
           <div className="space-y-8" data-testid="ra-list-view">
             {raDateGroups.map((group) => (

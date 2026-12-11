@@ -237,4 +237,117 @@ describe("HomePage", () => {
       });
     });
   });
+
+  it("separates Now Showing (Movies) and Live Events & Experiences when All is selected and both exist", async () => {
+    const mixedEvents: Event[] = [
+      ...SAMPLE_EVENTS,
+      {
+        id: "mov-1",
+        event_code: "MOV-101",
+        name: "Interstellar IMAX",
+        venue: "PVR IMAX",
+        city: "Mumbai",
+        category: "Movies",
+        media_type: "movie",
+        date_time: "2026-11-25T19:30:00Z",
+        ticket_price: "450.00",
+        seats_available: 60,
+        created_at: "2026-10-01T10:00:00Z",
+        updated_at: "2026-10-01T10:00:00Z",
+      },
+    ];
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(mixedEvents);
+
+    renderHomePage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Now Showing (Movies)" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Live Events & Experiences" })
+    ).toBeInTheDocument();
+
+    const moviesGrid = screen.getByTestId("movies-grid");
+    const eventsGrid = screen.getByTestId("events-grid");
+    expect(moviesGrid.className).toContain("lg:grid-cols-5");
+    expect(eventsGrid.className).toContain("lg:grid-cols-4");
+    expect(moviesGrid).toHaveTextContent("Interstellar IMAX");
+    expect(eventsGrid).toHaveTextContent("Midnight Synthwave Live");
+    expect(screen.getByText("3 events")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "View all movies (1) →" })
+    ).toBeInTheDocument();
+  });
+
+  it("deduplicates and caps Now Showing (Movies) to 5 cards on All tab, and switches to Movies on View all click", async () => {
+    const manyMoviesAndEvents: Event[] = [
+      ...SAMPLE_EVENTS,
+      {
+        id: "mov-1",
+        event_code: "MOV-101",
+        name: "Interstellar IMAX",
+        venue: "PVR IMAX",
+        city: "Mumbai",
+        category: "Movies",
+        media_type: "movie",
+        date_time: "2026-11-25T16:00:00Z",
+        ticket_price: "450.00",
+        seats_available: 60,
+        created_at: "2026-10-01T10:00:00Z",
+        updated_at: "2026-10-01T10:00:00Z",
+      },
+      {
+        id: "mov-1-dup",
+        event_code: "MOV-102",
+        name: "  interstellar imax ",
+        venue: "INOX Laserplex",
+        city: "Mumbai",
+        category: "Movies",
+        media_type: "movie",
+        date_time: "2026-11-25T20:00:00Z",
+        ticket_price: "500.00",
+        seats_available: 40,
+        created_at: "2026-10-01T10:00:00Z",
+        updated_at: "2026-10-01T10:00:00Z",
+      },
+      ...["Dune 2", "Oppenheimer", "Pushpa 2", "Kalki 2898 AD", "Stree 2"].map(
+        (title, idx) => ({
+          id: `mov-${idx + 2}`,
+          event_code: `MOV-20${idx}`,
+          name: title,
+          venue: "PVR",
+          city: "Delhi NCR",
+          category: "Movies",
+          media_type: "movie" as const,
+          date_time: "2026-11-26T18:00:00Z",
+          ticket_price: "350.00",
+          seats_available: 50,
+          created_at: "2026-10-01T10:00:00Z",
+          updated_at: "2026-10-01T10:00:00Z",
+        })
+      ),
+    ];
+
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(manyMoviesAndEvents);
+
+    renderHomePage();
+
+    const moviesGrid = await screen.findByTestId("movies-grid");
+    // 7 movie screenings total (6 unique titles), capped to 5 cards on All tab
+    expect(moviesGrid.children).toHaveLength(5);
+
+    const viewAllBtn = screen.getByRole("button", {
+      name: "View all movies (7) →",
+    });
+    fireEvent.click(viewAllBtn);
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.list).toHaveBeenLastCalledWith({
+        media_type: "movie",
+      });
+    });
+
+    const qs = screen.getByTestId("location-search").textContent ?? "";
+    expect(qs).toContain("category=Movies");
+  });
 });

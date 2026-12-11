@@ -242,4 +242,30 @@ describe("EventDetailPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Indie Acoustic Night")).toBeInTheDocument();
   });
+
+  it("renders related movie posters with aspect-[2/3] on a movie detail page", async () => {
+    vi.mocked(apiModule.eventsApi.get).mockResolvedValueOnce({
+      ...SAMPLE_EVENT,
+      category: "Movies",
+      media_type: "movie",
+    });
+    vi.mocked(apiModule.eventsApi.getRelated).mockResolvedValueOnce([
+      {
+        ...SAMPLE_EVENT,
+        id: "rel-mov-1",
+        event_code: "MOV-999",
+        name: "Interstellar IMAX",
+        category: "Movies",
+        media_type: "movie",
+      },
+    ]);
+
+    const { container } = renderEventDetail();
+
+    expect(
+      await screen.findByRole("heading", { name: "Related Events" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Interstellar IMAX")).toBeInTheDocument();
+    expect(container.querySelector(".aspect-\\[2\\/3\\]")).toBeInTheDocument();
+  });
 });

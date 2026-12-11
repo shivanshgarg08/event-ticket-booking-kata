@@ -8,7 +8,7 @@ import {
 } from "../lib/format";
 import type { Event } from "../types/api";
 
-const AUTO_ADVANCE_MS = 6000;
+const AUTO_ADVANCE_MS = 2000;
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -73,6 +73,23 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
     return () => clearTimeout(timer);
   }, [activeIndex, events.length, hasMultiple, isPaused]);
 
+  useEffect(() => {
+    if (!hasMultiple || typeof Image === "undefined") {
+      return;
+    }
+    const nextIdx = activeIndex === events.length - 1 ? 0 : activeIndex + 1;
+    const nextEvent = events[nextIdx];
+    const nextPosterUrl = nextEvent?.thumbnail_url;
+    if (!nextPosterUrl || imgErrors[nextEvent.id]) {
+      return;
+    }
+    const img = new Image();
+    img.src = nextPosterUrl;
+    if (typeof img.decode === "function") {
+      img.decode().catch(() => {});
+    }
+  }, [activeIndex, events, hasMultiple, imgErrors]);
+
   if (events.length === 0) {
     return null;
   }
@@ -116,7 +133,7 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
 
   return (
     <div
-      className="relative overflow-hidden rounded-3xl border border-border-subtle bg-surface-1 focus-visible:outline-none"
+      className="relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-3xl border border-border-subtle bg-surface-1 focus-visible:outline-none lg:max-h-[420px]"
       role="region"
       aria-roledescription="carousel"
       aria-label="Featured events"
@@ -148,11 +165,16 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
       {/* Slide Content */}
       <div
         key={current.id}
-        className={`relative z-10 grid grid-cols-1 items-center gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:gap-10 lg:p-10 ${
-          reducedMotion ? "" : "animate-carousel-fade"
+        style={
+          reducedMotion
+            ? undefined
+            : { animationDuration: "150ms", animationTimingFunction: "ease-out" }
+        }
+        className={`relative z-10 grid flex-1 grid-cols-1 items-center gap-5 p-5 sm:p-6 lg:grid-cols-12 lg:gap-8 lg:px-8 lg:py-5 ${
+          reducedMotion ? "" : "animate-carousel-fade duration-150 ease-out"
         }`}
       >
-        <div className="space-y-4 lg:col-span-7">
+        <div className="space-y-3 lg:col-span-7">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-accent/40 bg-accent/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent">
               Featured
@@ -184,7 +206,7 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to={`/events/${current.id}`}
               className="inline-flex items-center justify-center rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover no-underline"
@@ -213,11 +235,13 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
         </div>
 
         {/* Crisp Right-Side Poster */}
-        <div className="lg:col-span-5 flex justify-center lg:justify-end">
+        <div className="flex justify-center lg:col-span-5 lg:justify-end">
           <Link
             to={`/events/${current.id}`}
-            className={`group relative block w-full max-w-sm overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${gradient} shadow-2xl ${
-              current.media_type === "movie" ? "aspect-[2/3] max-w-[260px]" : "aspect-video"
+            className={`group relative block w-[220px] overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br ${gradient} shadow-2xl lg:w-[250px] ${
+              current.media_type === "movie"
+                ? "aspect-[2/3] max-h-[310px]"
+                : "aspect-[16/10]"
             }`}
           >
             {showPoster ? (
@@ -227,7 +251,7 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
                 onError={() =>
                   setImgErrors((prev) => ({ ...prev, [current.id]: true }))
                 }
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                className="h-full w-full object-cover transition-transform duration-150 ease-out group-hover:scale-105"
               />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
@@ -257,7 +281,7 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
                   aria-selected={isActive}
                   aria-label={`Go to slide ${idx + 1}: ${item.name}`}
                   onClick={() => setActiveIndex(idx)}
-                  className={`relative h-2 overflow-hidden rounded-full transition-all duration-300 ${
+                  className={`relative h-2 overflow-hidden rounded-full transition-all duration-150 ease-out ${
                     isActive
                       ? "w-8 bg-white/25"
                       : "w-2 bg-white/30 hover:bg-white/60"
@@ -271,6 +295,7 @@ export function HeroCarousel({ events, onWatchTrailer }: HeroCarouselProps) {
                         reducedMotion
                           ? { width: "100%" }
                           : {
+                              animationDuration: `${AUTO_ADVANCE_MS}ms`,
                               animationPlayState: isPaused ? "paused" : "running",
                             }
                       }

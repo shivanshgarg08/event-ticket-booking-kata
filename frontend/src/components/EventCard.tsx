@@ -10,6 +10,7 @@ import type { Event } from "../types/api";
 
 interface EventCardProps {
   event: Event;
+  variant?: "movie" | "event";
 }
 
 function getSeatStatus(seatsAvailable: number): {
@@ -38,7 +39,7 @@ function getSeatStatus(seatsAvailable: number): {
 }
 
 /** Poster-style dark event card for the discovery grid. */
-export function EventCard({ event }: EventCardProps) {
+export function EventCard({ event, variant }: EventCardProps) {
   const gradient = getCategoryGradient(event.category);
   const status = getSeatStatus(event.seats_available);
   const [imgError, setImgError] = useState(false);
@@ -48,17 +49,22 @@ export function EventCard({ event }: EventCardProps) {
   }, [event.thumbnail_url]);
 
   const showThumbnail = Boolean(event.thumbnail_url) && !imgError;
-  const isMovie = event.media_type === "movie";
+  const isMovieLayout =
+    variant !== undefined
+      ? variant === "movie"
+      : event.media_type === "movie" ||
+        event.category.toLowerCase() === "movies";
+  const isMovieMedia = event.media_type === "movie";
   const isExternal = event.booking_mode === "external";
 
   return (
     <Link
       to={`/events/${event.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface-2 no-underline"
+      className="group flex h-full flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface-2 no-underline"
     >
       <div
         className={`relative w-full overflow-hidden bg-gradient-to-br ${gradient} ${
-          isMovie ? "aspect-[2/3]" : "aspect-video"
+          isMovieLayout ? "aspect-[2/3]" : "aspect-[16/10]"
         }`}
       >
         {showThumbnail && (
@@ -76,20 +82,20 @@ export function EventCard({ event }: EventCardProps) {
           className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-black/25"
         />
 
-        <div className="relative z-10 flex h-full flex-col justify-between p-4">
+        <div className="relative z-10 flex h-full flex-col justify-between p-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <span className="rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-ink-primary backdrop-blur-sm">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-primary backdrop-blur-sm">
                 {event.category}
               </span>
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-sm ${
-                  isMovie
+                  isMovieMedia
                     ? "border-accent/40 bg-accent/20 text-ink-primary"
                     : "border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
                 }`}
               >
-                {isMovie ? "Movie" : "Live"}
+                {isMovieMedia ? "Movie" : "Live"}
               </span>
               <span
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider backdrop-blur-sm ${
@@ -103,7 +109,7 @@ export function EventCard({ event }: EventCardProps) {
             </div>
             <div className="flex items-center gap-1.5">
               {event.video_url && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[11px] font-semibold text-ink-primary backdrop-blur-sm">
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-ink-primary backdrop-blur-sm">
                   <svg
                     className="h-3 w-3 text-accent"
                     viewBox="0 0 24 24"
@@ -119,7 +125,7 @@ export function EventCard({ event }: EventCardProps) {
           </div>
 
           <div className="flex items-end justify-between gap-2">
-            <p className="text-xs font-medium text-ink-primary/95">
+            <p className="text-[11px] font-medium text-ink-primary/95">
               {formatEventDate(event.date_time)}
               {formatEventTime(event.date_time)
                 ? ` · ${formatEventTime(event.date_time)}`
@@ -129,33 +135,32 @@ export function EventCard({ event }: EventCardProps) {
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col justify-between p-5">
+      <div
+        className={`flex flex-1 flex-col justify-between ${
+          isMovieLayout ? "p-3" : "p-3.5"
+        }`}
+      >
         <div>
-          <h2 className="line-clamp-2 text-lg font-semibold tracking-tight text-ink-primary group-hover:text-accent transition-colors">
+          <h2 className="line-clamp-1 text-[15px] font-semibold leading-snug tracking-tight text-ink-primary group-hover:text-accent transition-colors">
             {event.name}
           </h2>
-          <p className="mt-1.5 line-clamp-1 text-sm text-ink-secondary">
+          <p className="mt-1 line-clamp-1 text-xs text-zinc-400">
             {event.city ? `${event.venue} · ${event.city}` : event.venue}
           </p>
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-border-subtle pt-4">
-          <div>
-            <span className="block text-[11px] uppercase tracking-wider text-ink-muted">
-              From
-            </span>
-            <span className="text-base font-bold text-ink-primary tabular-nums-data">
-              {formatINR(event.ticket_price)}
-            </span>
-          </div>
+        <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2.5">
+          <span className="text-sm font-semibold text-ink-primary tabular-nums-data">
+            {formatINR(event.ticket_price)}
+          </span>
 
           {isExternal ? (
-            <span className="inline-flex items-center rounded-full border border-sky-400/30 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-300">
+            <span className="inline-flex items-center rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
               Partner Site
             </span>
           ) : (
             <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${status.badgeClass}`}
+              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${status.badgeClass}`}
             >
               {status.label}
             </span>

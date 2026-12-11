@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -134,17 +134,21 @@ def get_related_events(
     *,
     limit: int = 4,
 ) -> list[Event]:
-    """Return up to `limit` upcoming events in the same city or category, excluding `event_id`."""
+    """Return up to `limit` upcoming events in the same category, prioritizing same city."""
     target = get_event_by_id(db, event_id)
     now = datetime.now(UTC)
+    city_priority = case(
+        (func.lower(Event.city) == func.lower(target.city or ""), 0),
+        else_=1,
+    )
     stmt = (
         select(Event)
         .where(
-            Event.id != event_id,
+            Event.id != target.id,
             Event.date_time > now,
-            or_(Event.city == target.city, Event.category == target.category),
+            func.lower(Event.category) == func.lower(target.category),
         )
-        .order_by((Event.city == target.city).desc(), Event.date_time.asc())
+        .order_by(city_priority, Event.date_time.asc())
         .limit(limit)
     )
     return list(db.scalars(stmt).all())

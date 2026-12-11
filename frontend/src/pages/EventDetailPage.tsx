@@ -624,9 +624,18 @@ export function EventDetailPage() {
               Browse all →
             </Link>
           </div>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {relatedEvents.map((related) => (
-              <EventCard key={related.id} event={related} />
+              <EventCard
+                key={related.id}
+                event={related}
+                variant={
+                  event.media_type === "movie" ||
+                  event.category.toLowerCase() === "movies"
+                    ? "movie"
+                    : "event"
+                }
+              />
             ))}
           </div>
         </section>

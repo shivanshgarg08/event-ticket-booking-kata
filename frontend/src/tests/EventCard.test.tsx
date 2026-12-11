@@ -65,4 +65,38 @@ describe("EventCard", () => {
       screen.queryByRole("img", { name: "Midnight Synthwave Live" })
     ).not.toBeInTheDocument();
   });
+
+  it("applies aspect-[2/3] for movie variant and aspect-[16/10] for event variant", () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <EventCard event={BASE_EVENT} variant="movie" />
+      </MemoryRouter>
+    );
+    expect(container.querySelector(".aspect-\\[2\\/3\\]")).toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <EventCard event={BASE_EVENT} variant="event" />
+      </MemoryRouter>
+    );
+    expect(container.querySelector(".aspect-\\[16\\/10\\]")).toBeInTheDocument();
+  });
+
+  it("overrides movie media_type and category when variant='event' is passed", () => {
+    const movieEvent: Event = {
+      ...BASE_EVENT,
+      id: "mov-override",
+      category: "Movies",
+      media_type: "movie",
+    };
+
+    const { container } = render(
+      <MemoryRouter>
+        <EventCard event={movieEvent} variant="event" />
+      </MemoryRouter>
+    );
+
+    expect(container.querySelector(".aspect-\\[16\\/10\\]")).toBeInTheDocument();
+    expect(container.querySelector(".aspect-\\[2\\/3\\]")).not.toBeInTheDocument();
+  });
 });
