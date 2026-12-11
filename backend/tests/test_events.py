@@ -327,3 +327,98 @@ def test_delete_event_as_admin_returns_204_and_subsequent_get_returns_404(
 
     get_response = client.get(f"/api/events/{created['id']}")
     assert get_response.status_code == 404
+
+
+def test_create_event_with_media_fields_and_defaults(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events persists optional media fields and defaults them when omitted."""
+    movie_payload = _event_payload(
+        event_code="MOV-001",
+        thumbnail_url="https://example.com/poster.jpg",
+        video_url="https://example.com/trailer.mp4",
+        media_type="movie",
+    )
+    movie_res = client.post(
+        "/api/events",
+        json=movie_payload,
+        headers=admin_auth_headers,
+    )
+    assert movie_res.status_code == 201
+    movie_data = movie_res.json()
+    assert movie_data["thumbnail_url"] == "https://example.com/poster.jpg"
+    assert movie_data["video_url"] == "https://example.com/trailer.mp4"
+    assert movie_data["media_type"] == "movie"
+
+    fetched = client.get(f"/api/events/{movie_data['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["thumbnail_url"] == "https://example.com/poster.jpg"
+    assert fetched.json()["video_url"] == "https://example.com/trailer.mp4"
+    assert fetched.json()["media_type"] == "movie"
+
+    event_type_res = client.post(
+        "/api/events",
+        json=_event_payload(event_code="EVT-TYP", media_type="event"),
+        headers=admin_auth_headers,
+    )
+    assert event_type_res.status_code == 201
+    assert event_type_res.json()["media_type"] == "event"
+
+    default_res = client.post(
+        "/api/events",
+        json=_event_payload(event_code="DEF-001"),
+        headers=admin_auth_headers,
+    )
+    assert default_res.status_code == 201
+    default_data = default_res.json()
+    assert default_data["thumbnail_url"] is None
+    assert default_data["video_url"] is None
+    assert default_data["media_type"] == "event"
+
+
+@pytest.mark.parametrize(
+    "invalid_media_override",
+    [
+        {"thumbnail_url": "not-a-url"},
+        {"thumbnail_url": "javascript:alert(1)"},
+        {"video_url": "not-a-url"},
+        {"video_url": "javascript:alert(1)"},
+        {"media_type": "podcast"},
+    ],
+)
+def test_create_event_invalid_media_fields_returns_422(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    invalid_media_override: dict[str, Any],
+) -> None:
+    """POST /api/events rejects invalid URL schemes or invalid media_type with 422."""
+    response = client.post(
+        "/api/events",
+        json=_event_payload(**invalid_media_override),
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_update_event_media_fields_as_admin_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """PUT /api/events/{event_id} updates thumbnail_url and video_url and returns 200."""
+    created = _create_event(client, admin_auth_headers, event_code="UPD-MED")
+
+    update_payload = _event_payload(
+        event_code="UPD-MED",
+        thumbnail_url="https://cdn.example.com/updated-thumb.png",
+        video_url="https://cdn.example.com/updated-video.mp4",
+    )
+    response = client.put(
+        f"/api/events/{created['id']}",
+        json=update_payload,
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["thumbnail_url"] == "https://cdn.example.com/updated-thumb.png"
+    assert data["video_url"] == "https://cdn.example.com/updated-video.mp4"

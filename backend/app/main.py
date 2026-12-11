@@ -8,9 +8,15 @@ from app.core.config import settings
 
 app = FastAPI(title="Event Ticket Booking API")
 
+DEFAULT_LOCAL_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+allowed_origins = list(dict.fromkeys([*settings.CORS_ORIGINS, *DEFAULT_LOCAL_ORIGINS]))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

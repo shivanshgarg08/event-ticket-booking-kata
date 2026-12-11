@@ -382,3 +382,167 @@ def test_cancel_nonexistent_booking_returns_404(
         headers=user_auth_headers,
     )
     assert response.status_code == 404
+
+
+def test_list_user_bookings_includes_enriched_event_metadata(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/bookings returns bookings enriched with event_title, event_venue, event_date, and event_thumbnail_url."""
+    event = _create_event(
+        client,
+        admin_auth_headers,
+        name="Enriched Jazz Night",
+        venue="Blue Note Hall",
+        thumbnail_url="https://example.com/jazz-thumb.jpg",
+    )
+    book_res = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 2},
+        headers=user_auth_headers,
+    )
+    assert book_res.status_code == 201
+
+    response = client.get("/api/bookings", headers=user_auth_headers)
+    assert response.status_code == 200
+    bookings = response.json()
+    assert len(bookings) == 1
+    booking = bookings[0]
+    assert booking["event_title"] == "Enriched Jazz Night"
+    assert booking["event_venue"] == "Blue Note Hall"
+    assert booking["event_thumbnail_url"] == "https://example.com/jazz-thumb.jpg"
+    assert booking["event_date"] is not None
+
+
+def test_get_booking_by_id_owner_and_admin_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/bookings/{booking_id} returns 200 with booking + event metadata for owner and admin."""
+    event = _create_event(
+        client,
+        admin_auth_headers,
+        name="Single Booking Show",
+        venue="Symphony Hall",
+        thumbnail_url="https://example.com/symphony.jpg",
+    )
+    book_res = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 2},
+        headers=user_auth_headers,
+    )
+    assert book_res.status_code == 201
+    booking_id = book_res.json()["id"]
+
+    owner_res = client.get(f"/api/bookings/{booking_id}", headers=user_auth_headers)
+    assert owner_res.status_code == 200
+    owner_data = owner_res.json()
+    assert owner_data["id"] == booking_id
+    assert owner_data["event_id"] == event["id"]
+    assert owner_data["tickets"] == 2
+    assert owner_data["status"] == "confirmed"
+    assert owner_data["event_title"] == "Single Booking Show"
+    assert owner_data["event_venue"] == "Symphony Hall"
+    assert owner_data["event_thumbnail_url"] == "https://example.com/symphony.jpg"
+    assert owner_data["event_date"] is not None
+
+    admin_res = client.get(f"/api/bookings/{booking_id}", headers=admin_auth_headers)
+    assert admin_res.status_code == 200
+    admin_data = admin_res.json()
+    assert admin_data["id"] == booking_id
+    assert admin_data["event_title"] == "Single Booking Show"
+
+
+def test_get_booking_by_id_other_user_returns_403(
+    client: TestClient,
+    db_session: Session,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/bookings/{booking_id} returns 403 for another regular user."""
+    other_user_headers = _create_auth_headers(
+        db_session,
+        email="snooper@example.com",
+        full_name="Snooper User",
+        role="user",
+    )
+    event = _create_event(client, admin_auth_headers)
+    book_res = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 1},
+        headers=user_auth_headers,
+    )
+    assert book_res.status_code == 201
+    booking_id = book_res.json()["id"]
+
+    response = client.get(f"/api/bookings/{booking_id}", headers=other_user_headers)
+    assert response.status_code == 403
+
+
+def test_get_booking_by_id_nonexistent_returns_404(
+    client: TestClient,
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/bookings/{booking_id} returns 404 for a non-existent UUID."""
+    response = client.get(f"/api/bookings/{uuid.uuid4()}", headers=user_auth_headers)
+    assert response.status_code == 404
+
+
+def test_list_event_bookings_as_admin_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events/{event_id}/bookings returns all attendee bookings for an admin."""
+    event = _create_event(
+        client,
+        admin_auth_headers,
+        ticket_price="49.99",
+        seats_available=10,
+    )
+    book_res = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 2},
+        headers=user_auth_headers,
+    )
+    assert book_res.status_code == 201
+
+    response = client.get(
+        f"/api/events/{event['id']}/bookings",
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 200
+    items = response.json()
+    assert len(items) == 1
+    attendee_booking = items[0]
+    assert attendee_booking["user_email"] == "regular.user@example.com"
+    assert attendee_booking["user_full_name"] == "Regular User"
+    assert attendee_booking["num_seats"] == 2
+    assert Decimal(str(attendee_booking["total_price"])) == Decimal("99.98")
+    assert attendee_booking["status"] == "confirmed"
+
+
+def test_list_event_bookings_permissions_and_404(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events/{event_id}/bookings enforces admin role (403), auth (401), and 404."""
+    event = _create_event(client, admin_auth_headers)
+
+    user_res = client.get(
+        f"/api/events/{event['id']}/bookings",
+        headers=user_auth_headers,
+    )
+    assert user_res.status_code == 403
+
+    unauth_res = client.get(f"/api/events/{event['id']}/bookings")
+    assert unauth_res.status_code == 401
+
+    not_found_res = client.get(
+        f"/api/events/{uuid.uuid4()}/bookings",
+        headers=admin_auth_headers,
+    )
+    assert not_found_res.status_code == 404
