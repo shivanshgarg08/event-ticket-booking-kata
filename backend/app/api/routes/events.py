@@ -1,0 +1,79 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import require_admin
+from app.db.session import get_db
+from app.models.event import Event
+from app.models.user import User
+from app.schemas.event import EventCreate, EventResponse, EventUpdate
+from app.services import event_service
+
+router = APIRouter(tags=["events"])
+
+
+@router.post("", response_model=EventResponse, status_code=status.HTTP_201_CREATED)
+def create_event(
+    payload: EventCreate,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+) -> Event:
+    """Create a new event (admin only)."""
+    return event_service.create_event(db, payload)
+
+
+@router.get("", response_model=list[EventResponse])
+def list_events(
+    db: Annotated[Session, Depends(get_db)],
+    search: str | None = None,
+    category: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    min_price: Decimal | None = None,
+    max_price: Decimal | None = None,
+) -> list[Event]:
+    """List events with optional search and filtering."""
+    return event_service.list_events(
+        db,
+        search=search,
+        category=category,
+        date_from=date_from,
+        date_to=date_to,
+        min_price=min_price,
+        max_price=max_price,
+    )
+
+
+@router.get("/{event_id}", response_model=EventResponse)
+def get_event(
+    event_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+) -> Event:
+    """Retrieve a single event by UUID."""
+    return event_service.get_event_by_id(db, event_id)
+
+
+@router.put("/{event_id}", response_model=EventResponse)
+def update_event(
+    event_id: uuid.UUID,
+    payload: EventUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+) -> Event:
+    """Update an existing event (admin only)."""
+    return event_service.update_event(db, event_id, payload)
+
+
+@router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(
+    event_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+) -> Response:
+    """Delete an event (admin only)."""
+    event_service.delete_event(db, event_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
