@@ -6,12 +6,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import get_current_user, require_admin
 from app.db.session import get_db
+from app.models.booking import Booking
 from app.models.event import Event
 from app.models.user import User
+from app.schemas.booking import BookingCreate, BookingResponse
 from app.schemas.event import EventCreate, EventResponse, EventUpdate
-from app.services import event_service
+from app.services import booking_service, event_service
 
 router = APIRouter(tags=["events"])
 
@@ -77,3 +79,23 @@ def delete_event(
     """Delete an event (admin only)."""
     event_service.delete_event(db, event_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{event_id}/book",
+    response_model=BookingResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def book_event(
+    event_id: uuid.UUID,
+    payload: BookingCreate,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> Booking:
+    """Book tickets for an event as the authenticated user."""
+    return booking_service.create_booking(
+        db,
+        user_id=current_user.id,
+        event_id=event_id,
+        payload=payload,
+    )
