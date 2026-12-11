@@ -58,18 +58,33 @@ def _require_api_key(value: str | None, env_name: str) -> str:
     return value.strip()
 
 
-def _fetch_json(client: httpx.Client, url: str, params: dict[str, Any]) -> dict[str, Any]:
+def _create_http_client() -> httpx.Client:
+    """Create a configured httpx.Client for outbound catalog requests."""
+    return httpx.Client(timeout=15.0)
+
+
+def _fetch_json(
+    client: httpx.Client,
+    url: str,
+    params: dict[str, Any],
+    *,
+    db: Session | None = None,
+) -> dict[str, Any]:
     """Perform a GET request and return parsed JSON, mapping transport/HTTP errors to 502."""
     try:
         response = client.get(url, params=params)
         response.raise_for_status()
         data = response.json()
     except (httpx.HTTPError, ValueError) as exc:
+        if db is not None:
+            db.rollback()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Upstream catalog provider error: {exc}",
+            detail=f"Upstream catalog provider failed: {exc}",
         ) from exc
     if not isinstance(data, dict):
+        if db is not None:
+            db.rollback()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Upstream catalog provider returned unexpected payload",
@@ -235,11 +250,12 @@ class CatalogSyncService:
         """Fetch TMDB now_playing movies + trailers and upsert them in INR."""
         api_key = _require_api_key(settings.TMDB_API_KEY, "TMDB_API_KEY")
 
-        with httpx.Client(timeout=15.0) as client:
+        with _create_http_client() as client:
             now_playing = _fetch_json(
                 client,
                 f"{TMDB_BASE_URL}/movie/now_playing",
                 {"api_key": api_key, "region": region, "page": 1},
+                db=db,
             )
             raw_movies = now_playing.get("results") or []
             movies = raw_movies[:limit] if isinstance(raw_movies, list) else []
@@ -255,6 +271,7 @@ class CatalogSyncService:
                     client,
                     f"{TMDB_BASE_URL}/movie/{tmdb_id}/videos",
                     {"api_key": api_key},
+                    db=db,
                 )
                 poster_path = item.get("poster_path")
                 prepared.append(
@@ -310,8 +327,8 @@ class CatalogSyncService:
         if city:
             params["city"] = city
 
-        with httpx.Client(timeout=15.0) as client:
-            payload = _fetch_json(client, TICKETMASTER_EVENTS_URL, params)
+        with _create_http_client() as client:
+            payload = _fetch_json(client, TICKETMASTER_EVENTS_URL, params, db=db)
 
         embedded = payload.get("_embedded")
         raw_events = embedded.get("events") if isinstance(embedded, dict) else []

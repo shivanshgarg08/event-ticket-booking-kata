@@ -14,6 +14,8 @@ def _mock_httpx(
     handler: Callable[[httpx.Request], httpx.Response],
 ) -> None:
     """Patch both sync and async httpx transports so zero live network calls occur."""
+    original_sync_send = httpx.Client.send
+    original_async_send = httpx.AsyncClient.send
 
     def sync_send(
         self: httpx.Client,
@@ -21,6 +23,8 @@ def _mock_httpx(
         *args: Any,
         **kwargs: Any,
     ) -> httpx.Response:
+        if request.url.host == "testserver":
+            return original_sync_send(self, request, *args, **kwargs)
         return handler(request)
 
     async def async_send(
@@ -29,6 +33,8 @@ def _mock_httpx(
         *args: Any,
         **kwargs: Any,
     ) -> httpx.Response:
+        if request.url.host == "testserver":
+            return await original_async_send(self, request, *args, **kwargs)
         return handler(request)
 
     monkeypatch.setattr(httpx.Client, "send", sync_send)
