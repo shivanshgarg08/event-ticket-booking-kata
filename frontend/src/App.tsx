@@ -2,24 +2,12 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Navbar } from "./components/Navbar";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
+import { AdminDashboardPage } from "./pages/AdminDashboardPage";
 import { EventDetailPage } from "./pages/EventDetailPage";
 import { HomePage } from "./pages/HomePage";
 import { LoginPage } from "./pages/LoginPage";
 import { MyBookingsPage } from "./pages/MyBookingsPage";
 import { RegisterPage } from "./pages/RegisterPage";
-
-function AdminPlaceholder() {
-  return (
-    <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="rounded-2xl border border-border-subtle bg-surface-1 p-8">
-        <h1 className="text-2xl font-bold text-ink-primary">Admin Dashboard</h1>
-        <p className="mt-2 text-sm text-ink-secondary">
-          Create, update, and manage live events.
-        </p>
-      </div>
-    </section>
-  );
-}
 
 function App() {
   return (
@@ -45,7 +33,7 @@ function App() {
                 path="/admin"
                 element={
                   <ProtectedRoute requireAdmin>
-                    <AdminPlaceholder />
+                    <AdminDashboardPage />
                   </ProtectedRoute>
                 }
               />

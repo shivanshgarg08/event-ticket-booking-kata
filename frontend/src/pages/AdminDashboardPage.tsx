@@ -1,0 +1,471 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { EventFormModal } from "../components/EventFormModal";
+import { ApiError, eventsApi } from "../lib/api";
+import { formatEventDate, formatEventTime, formatPrice } from "../lib/format";
+import type { Event, EventCreateRequest } from "../types/api";
+
+interface KpiSummary {
+  totalEvents: number;
+  totalAvailableSeats: number;
+  soldOutEvents: number;
+  inventoryValue: number;
+}
+
+function computeKpis(events: Event[]): KpiSummary {
+  let totalAvailableSeats = 0;
+  let soldOutEvents = 0;
+  let inventoryValue = 0;
+
+  for (const ev of events) {
+    totalAvailableSeats += ev.seats_available;
+    if (ev.seats_available === 0) {
+      soldOutEvents += 1;
+    }
+    const price = Number(ev.ticket_price);
+    if (Number.isFinite(price)) {
+      inventoryValue += price * ev.seats_available;
+    }
+  }
+
+  return {
+    totalEvents: events.length,
+    totalAvailableSeats,
+    soldOutEvents,
+    inventoryValue,
+  };
+}
+
+function getStockVisuals(seatsAvailable: number, maxSeats: number) {
+  if (seatsAvailable === 0) {
+    return {
+      percent: 0,
+      barClass: "bg-status-danger",
+      label: "Sold Out",
+      badgeClass: "bg-status-danger/15 text-status-danger border-status-danger/30",
+    };
+  }
+
+  const ratio = maxSeats > 0 ? Math.min(100, Math.round((seatsAvailable / maxSeats) * 100)) : 100;
+  if (seatsAvailable <= 10) {
+    return {
+      percent: Math.max(8, ratio),
+      barClass: "bg-status-warning",
+      label: "Low Stock",
+      badgeClass: "bg-status-warning/15 text-status-warning border-status-warning/30",
+    };
+  }
+
+  return {
+    percent: Math.max(12, ratio),
+    barClass: "bg-status-success",
+    label: "Available",
+    badgeClass: "bg-status-success/15 text-status-success border-status-success/30",
+  };
+}
+
+/** Fever Business-inspired Admin Dashboard for event CRUD and inventory management. */
+export function AdminDashboardPage() {
+  const [events, setEvents] = useState<Event[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [pageError, setPageError] = useState<string | null>(null);
+
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<Event | null>(null);
+
+  const [deletingEvent, setDeletingEvent] = useState<Event | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const loadEvents = useCallback(async () => {
+    setIsLoading(true);
+    setPageError(null);
+    try {
+      const data = await eventsApi.list();
+      setEvents(data);
+    } catch (err) {
+      setPageError(
+        err instanceof Error ? err.message : "Failed to load event inventory."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  const kpis = useMemo(() => computeKpis(events), [events]);
+
+  const maxSeats = useMemo(
+    () => events.reduce((max, ev) => Math.max(max, ev.seats_available), 0),
+    [events]
+  );
+
+  const openCreateModal = () => {
+    setEditingEvent(null);
+    setIsFormOpen(true);
+  };
+
+  const openEditModal = (event: Event) => {
+    setEditingEvent(event);
+    setIsFormOpen(true);
+  };
+
+  const closeFormModal = () => {
+    setIsFormOpen(false);
+    setEditingEvent(null);
+  };
+
+  const handleFormSubmit = async (payload: EventCreateRequest) => {
+    if (editingEvent) {
+      const updated = await eventsApi.update(editingEvent.id, payload);
+      setEvents((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+    } else {
+      const created = await eventsApi.create(payload);
+      setEvents((prev) => [created, ...prev]);
+    }
+    closeFormModal();
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingEvent) return;
+    setIsDeleting(true);
+    setPageError(null);
+    try {
+      await eventsApi.delete(deletingEvent.id);
+      const deletedId = deletingEvent.id;
+      setEvents((prev) => prev.filter((item) => item.id !== deletedId));
+      setDeletingEvent(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setPageError(err.message);
+      } else if (err instanceof Error) {
+        setPageError(err.message);
+      } else {
+        setPageError("Failed to delete event.");
+      }
+      setDeletingEvent(null);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="flex flex-col gap-4 border-b border-border-subtle pb-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">
+            Operations Console
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink-primary sm:text-3xl">
+            Admin Dashboard
+          </h1>
+          <p className="mt-1 text-sm text-ink-secondary">
+            Manage event catalog, pricing, and live seat inventory.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          Create Event
+        </button>
+      </div>
+
+      {/* KPI Summary Strip */}
+      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
+            Total Events
+          </p>
+          <p
+            data-testid="kpi-total-events"
+            className="mt-2 text-3xl font-bold text-ink-primary tabular-nums-data"
+          >
+            {kpis.totalEvents}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
+            Total Available Seats
+          </p>
+          <p
+            data-testid="kpi-total-seats"
+            className="mt-2 text-3xl font-bold text-ink-primary tabular-nums-data"
+          >
+            {kpis.totalAvailableSeats.toLocaleString("en-US")}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
+            Sold-Out Events
+          </p>
+          <p
+            data-testid="kpi-sold-out"
+            className={`mt-2 text-3xl font-bold tabular-nums-data ${
+              kpis.soldOutEvents > 0 ? "text-status-danger" : "text-ink-primary"
+            }`}
+          >
+            {kpis.soldOutEvents}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border-subtle bg-surface-1 p-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
+            Inventory Value
+          </p>
+          <p
+            data-testid="kpi-inventory-value"
+            className="mt-2 text-3xl font-bold text-ink-primary tabular-nums-data"
+          >
+            {formatPrice(kpis.inventoryValue)}
+          </p>
+        </div>
+      </div>
+
+      {pageError && (
+        <div
+          role="alert"
+          className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-status-danger/40 bg-status-danger/10 px-4 py-3 text-sm text-status-danger"
+        >
+          <span>{pageError}</span>
+          <button
+            type="button"
+            onClick={() => void loadEvents()}
+            className="rounded-lg border border-status-danger/40 px-3 py-1 text-xs font-semibold hover:bg-status-danger/20"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Inventory Management Table */}
+      <div className="mt-6 overflow-hidden rounded-2xl border border-border-subtle bg-surface-1">
+        <div className="flex items-center justify-between border-b border-border-subtle px-6 py-4">
+          <h2 className="text-base font-semibold text-ink-primary">
+            Event Inventory
+          </h2>
+          <span className="text-xs text-ink-muted tabular-nums-data">
+            {events.length} {events.length === 1 ? "event" : "events"}
+          </span>
+        </div>
+
+        {isLoading ? (
+          <div className="space-y-3 p-6">
+            {[1, 2, 3].map((row) => (
+              <div
+                key={row}
+                className="h-14 animate-pulse rounded-xl bg-surface-2"
+              />
+            ))}
+          </div>
+        ) : events.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-ink-primary">
+              No events in inventory yet.
+            </p>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Create your first event to start selling tickets.
+            </p>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="mt-4 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover"
+            >
+              Create Event
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-border-subtle bg-surface-2/60 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  <th scope="col" className="px-6 py-3.5">
+                    Event
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Category
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Venue
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Date
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right">
+                    Price
+                  </th>
+                  <th scope="col" className="px-4 py-3.5">
+                    Seat Availability
+                  </th>
+                  <th scope="col" className="px-6 py-3.5 text-right">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {events.map((ev) => {
+                  const stock = getStockVisuals(ev.seats_available, maxSeats);
+                  return (
+                    <tr
+                      key={ev.id}
+                      className="transition-colors hover:bg-surface-2/50"
+                    >
+                      <td className="px-6 py-4">
+                        <div className="font-semibold text-ink-primary">
+                          {ev.name}
+                        </div>
+                        <div className="mt-0.5 font-mono text-xs text-ink-muted">
+                          {ev.event_code}
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-4">
+                        <span className="inline-flex rounded-full border border-border-strong bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-ink-secondary">
+                          {ev.category}
+                        </span>
+                      </td>
+
+                      <td className="px-4 py-4 text-ink-secondary">
+                        {ev.venue}
+                      </td>
+
+                      <td className="px-4 py-4 whitespace-nowrap">
+                        <div className="text-ink-primary">
+                          {formatEventDate(ev.date_time)}
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          {formatEventTime(ev.date_time)}
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-4 text-right font-medium text-ink-primary tabular-nums-data">
+                        {formatPrice(ev.ticket_price)}
+                      </td>
+
+                      <td className="px-4 py-4 min-w-[180px]">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-ink-primary tabular-nums-data">
+                            {ev.seats_available} seats
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${stock.badgeClass}`}
+                          >
+                            {stock.label}
+                          </span>
+                        </div>
+                        <div
+                          className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-3"
+                          role="progressbar"
+                          aria-valuenow={ev.seats_available}
+                          aria-valuemin={0}
+                          aria-valuemax={Math.max(maxSeats, ev.seats_available, 1)}
+                          aria-label={`${ev.name} seat availability`}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all ${stock.barClass}`}
+                            style={{ width: `${stock.percent}%` }}
+                          />
+                        </div>
+                      </td>
+
+                      <td className="px-6 py-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(ev)}
+                            aria-label={`Edit ${ev.name}`}
+                            className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingEvent(ev)}
+                            aria-label={`Delete ${ev.name}`}
+                            className="rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-1.5 text-xs font-medium text-status-danger transition-colors hover:bg-status-danger/20"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Create / Edit Event Modal */}
+      <EventFormModal
+        isOpen={isFormOpen}
+        event={editingEvent}
+        onClose={closeFormModal}
+        onSubmit={handleFormSubmit}
+      />
+
+      {/* Delete Confirmation Modal */}
+      {deletingEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-event-modal-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-surface-1 p-6 shadow-2xl">
+            <h2
+              id="delete-event-modal-title"
+              className="text-lg font-semibold text-ink-primary"
+            >
+              Delete Event
+            </h2>
+            <p className="mt-2 text-sm text-ink-secondary">
+              Are you sure you want to delete{" "}
+              <span className="font-semibold text-ink-primary">
+                {deletingEvent.name}
+              </span>{" "}
+              (<span className="font-mono text-xs">{deletingEvent.event_code}</span>
+              )? This action cannot be undone.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeletingEvent(null)}
+                disabled={isDeleting}
+                className="rounded-xl border border-border-strong bg-surface-2 px-4 py-2 text-sm font-medium text-ink-primary hover:bg-surface-3 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                disabled={isDeleting}
+                className="rounded-xl bg-status-danger px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-600 disabled:opacity-60"
+              >
+                {isDeleting ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

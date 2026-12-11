@@ -46,6 +46,18 @@ export interface EventFilters {
   max_price?: number | string;
 }
 
+export interface EventCreateRequest {
+  event_code: string;
+  name: string;
+  venue: string;
+  category: string;
+  date_time: string;
+  ticket_price: number | string;
+  seats_available: number;
+}
+
+export type EventUpdateRequest = Partial<EventCreateRequest>;
+
 export type BookingStatus = "confirmed" | "cancelled";
 
 export interface Booking {

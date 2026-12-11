@@ -1,0 +1,301 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as apiModule from "../lib/api";
+import { AdminDashboardPage } from "../pages/AdminDashboardPage";
+import type { Event } from "../types/api";
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return {
+    ...actual,
+    eventsApi: {
+      ...actual.eventsApi,
+      list: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+    },
+  };
+});
+
+const SAMPLE_EVENTS: Event[] = [
+  {
+    id: "ev-1",
+    event_code: "MUS-101",
+    name: "Midnight Synthwave Live",
+    venue: "Warehouse 9",
+    category: "Music",
+    date_time: "2026-11-20T20:00:00Z",
+    ticket_price: "50.00",
+    seats_available: 120,
+    created_at: "2026-10-01T10:00:00Z",
+    updated_at: "2026-10-01T10:00:00Z",
+  },
+  {
+    id: "ev-2",
+    event_code: "COM-202",
+    name: "Late Night Comedy Jam",
+    venue: "Laugh Factory",
+    category: "Comedy",
+    date_time: "2026-11-22T21:30:00Z",
+    ticket_price: "35.00",
+    seats_available: 0,
+    created_at: "2026-10-02T10:00:00Z",
+    updated_at: "2026-10-02T10:00:00Z",
+  },
+  {
+    id: "ev-3",
+    event_code: "TEC-303",
+    name: "Frontend Architecture Summit",
+    venue: "Pier 27",
+    category: "Tech",
+    date_time: "2026-12-01T09:00:00Z",
+    ticket_price: "100.00",
+    seats_available: 8,
+    created_at: "2026-10-03T10:00:00Z",
+    updated_at: "2026-10-03T10:00:00Z",
+  },
+];
+
+function renderAdminDashboard() {
+  return render(
+    <MemoryRouter>
+      <AdminDashboardPage />
+    </MemoryRouter>
+  );
+}
+
+describe("AdminDashboardPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("computes and displays KPI summary metrics and event inventory table", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce(SAMPLE_EVENTS);
+
+    renderAdminDashboard();
+
+    expect(
+      await screen.findByText("Midnight Synthwave Live")
+    ).toBeInTheDocument();
+
+    // Total Events: 3, Total Seats: 120 + 0 + 8 = 128, Sold Out: 1, Inventory Value: 120*50 + 0*35 + 8*100 = $6,800.00
+    expect(screen.getByTestId("kpi-total-events")).toHaveTextContent("3");
+    expect(screen.getByTestId("kpi-total-seats")).toHaveTextContent("128");
+    expect(screen.getByTestId("kpi-sold-out")).toHaveTextContent("1");
+    expect(screen.getByTestId("kpi-inventory-value")).toHaveTextContent(
+      "$6,800.00"
+    );
+
+    expect(screen.getByText("MUS-101")).toBeInTheDocument();
+    expect(screen.getByText("Sold Out")).toBeInTheDocument();
+    expect(screen.getByText("Low Stock")).toBeInTheDocument();
+    expect(screen.getByText("Available")).toBeInTheDocument();
+  });
+
+  it("validates and submits the Create Event modal and updates table and KPIs", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce(SAMPLE_EVENTS);
+    const createdEvent: Event = {
+      id: "ev-4",
+      event_code: "ART-404",
+      name: "Neon Light Exhibition",
+      venue: "Gallery North",
+      category: "Arts",
+      date_time: "2026-12-15T18:00:00.000Z",
+      ticket_price: "25.00",
+      seats_available: 40,
+      created_at: "2026-10-10T10:00:00Z",
+      updated_at: "2026-10-10T10:00:00Z",
+    };
+    vi.mocked(apiModule.eventsApi.create).mockResolvedValueOnce(createdEvent);
+
+    renderAdminDashboard();
+
+    await screen.findByText("Midnight Synthwave Live");
+
+    fireEvent.click(screen.getByRole("button", { name: /create event/i }));
+    const dialog = screen.getByRole("dialog");
+
+    // Submit empty form to verify client-side validation
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /create event/i })
+    );
+    expect(
+      within(dialog).getByText("Event code is required.")
+    ).toBeInTheDocument();
+    expect(apiModule.eventsApi.create).not.toHaveBeenCalled();
+
+    // Fill valid fields
+    fireEvent.change(within(dialog).getByLabelText(/event code/i), {
+      target: { value: "ART-404" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/category/i), {
+      target: { value: "Arts" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/event name/i), {
+      target: { value: "Neon Light Exhibition" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/venue/i), {
+      target: { value: "Gallery North" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/date & time/i), {
+      target: { value: "2026-12-15T18:00" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+      target: { value: "25" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/seats available/i), {
+      target: { value: "40" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /create event/i })
+    );
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event_code: "ART-404",
+          name: "Neon Light Exhibition",
+          category: "Arts",
+          venue: "Gallery North",
+          ticket_price: "25.00",
+          seats_available: 40,
+        })
+      );
+    });
+
+    expect(
+      await screen.findByText("Neon Light Exhibition")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("kpi-total-events")).toHaveTextContent("4");
+    expect(screen.getByTestId("kpi-total-seats")).toHaveTextContent("168");
+  });
+
+  it("prefills Edit Event modal and updates the event row on submit", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce(SAMPLE_EVENTS);
+    vi.mocked(apiModule.eventsApi.update).mockResolvedValueOnce({
+      ...SAMPLE_EVENTS[0],
+      name: "Midnight Synthwave Encore",
+      ticket_price: "65.00",
+    });
+
+    renderAdminDashboard();
+
+    await screen.findByText("Midnight Synthwave Live");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Midnight Synthwave Live" })
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText(/event code/i)).toHaveValue("MUS-101");
+    expect(within(dialog).getByLabelText(/event name/i)).toHaveValue(
+      "Midnight Synthwave Live"
+    );
+    expect(within(dialog).getByLabelText(/venue/i)).toHaveValue("Warehouse 9");
+
+    fireEvent.change(within(dialog).getByLabelText(/event name/i), {
+      target: { value: "Midnight Synthwave Encore" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+      target: { value: "65" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /save changes/i })
+    );
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.update).toHaveBeenCalledWith(
+        "ev-1",
+        expect.objectContaining({
+          event_code: "MUS-101",
+          name: "Midnight Synthwave Encore",
+          ticket_price: "65.00",
+        })
+      );
+    });
+
+    expect(
+      await screen.findByText("Midnight Synthwave Encore")
+    ).toBeInTheDocument();
+    expect(screen.getByText("$65.00")).toBeInTheDocument();
+  });
+
+  it("confirms and deletes an event, updating table and KPIs immediately", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce(SAMPLE_EVENTS);
+    vi.mocked(apiModule.eventsApi.delete).mockResolvedValueOnce(undefined);
+
+    renderAdminDashboard();
+
+    await screen.findByText("Late Night Comedy Jam");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete Late Night Comedy Jam" })
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(/are you sure you want to delete/i)
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /confirm delete/i })
+    );
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.delete).toHaveBeenCalledWith("ev-2");
+    });
+
+    expect(
+      screen.queryByText("Late Night Comedy Jam")
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("kpi-total-events")).toHaveTextContent("2");
+    expect(screen.getByTestId("kpi-sold-out")).toHaveTextContent("0");
+  });
+
+  it("displays server error inside modal when event creation fails", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValueOnce([]);
+    vi.mocked(apiModule.eventsApi.create).mockRejectedValueOnce(
+      new apiModule.ApiError(409, "Event code already exists")
+    );
+
+    renderAdminDashboard();
+
+    await screen.findByText(/no events in inventory yet/i);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /create event/i })[0]);
+    const dialog = screen.getByRole("dialog");
+
+    fireEvent.change(within(dialog).getByLabelText(/event code/i), {
+      target: { value: "DUP-100" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/category/i), {
+      target: { value: "Music" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/event name/i), {
+      target: { value: "Duplicate Event" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/venue/i), {
+      target: { value: "Main Hall" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/date & time/i), {
+      target: { value: "2026-12-20T20:00" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/ticket price/i), {
+      target: { value: "40" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/seats available/i), {
+      target: { value: "100" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /create event/i })
+    );
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Event code already exists");
+  });
+});

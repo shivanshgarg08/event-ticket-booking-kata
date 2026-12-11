@@ -2,7 +2,9 @@ import type {
   ApiValidationErrorItem,
   Booking,
   Event,
+  EventCreateRequest,
   EventFilters,
+  EventUpdateRequest,
   LoginRequest,
   RegisterRequest,
   TokenResponse,
@@ -209,6 +211,12 @@ export const eventsApi = {
     }),
   get: (eventId: string) =>
     apiClient.get<Event>(`/api/events/${eventId}`, { token: null }),
+  create: (payload: EventCreateRequest) =>
+    apiClient.post<Event>("/api/events", payload),
+  update: (eventId: string, payload: EventUpdateRequest) =>
+    apiClient.put<Event>(`/api/events/${eventId}`, payload),
+  delete: (eventId: string) =>
+    apiClient.delete<void>(`/api/events/${eventId}`),
   book: (eventId: string, tickets: number) =>
     apiClient.post<Booking>(`/api/events/${eventId}/book`, { tickets }),
 };
