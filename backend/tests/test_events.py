@@ -422,3 +422,92 @@ def test_update_event_media_fields_as_admin_returns_200(
     data = response.json()
     assert data["thumbnail_url"] == "https://cdn.example.com/updated-thumb.png"
     assert data["video_url"] == "https://cdn.example.com/updated-video.mp4"
+
+
+def test_create_event_with_city_and_featured_returns_201(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events persists city, is_featured, and media_type and defaults is_featured=False."""
+    payload = _event_payload(
+        event_code="DEL-MOV-001",
+        name="Dune IMAX",
+        venue="PVR Priya",
+        category="Movies",
+        city="Delhi NCR",
+        is_featured=True,
+        media_type="movie",
+    )
+    response = client.post(
+        "/api/events",
+        json=payload,
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 201
+    data = response.json()
+    assert data["city"] == "Delhi NCR"
+    assert data["is_featured"] is True
+    assert data["media_type"] == "movie"
+
+    fetched = client.get(f"/api/events/{data['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["city"] == "Delhi NCR"
+    assert fetched.json()["is_featured"] is True
+    assert fetched.json()["media_type"] == "movie"
+
+    default_res = client.post(
+        "/api/events",
+        json=_event_payload(event_code="DEF-FEAT-001"),
+        headers=admin_auth_headers,
+    )
+    assert default_res.status_code == 201
+    assert default_res.json()["is_featured"] is False
+
+
+def test_list_events_filter_by_city_media_type_and_featured(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events filters accurately by city, media_type, and featured."""
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="FLT-DEL-MOV",
+        name="Delhi Featured Movie",
+        category="Movies",
+        city="Delhi NCR",
+        media_type="movie",
+        is_featured=True,
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="FLT-DEL-EVT",
+        name="Delhi Concert",
+        category="Music",
+        city="Delhi NCR",
+        media_type="event",
+        is_featured=False,
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="FLT-MUM-MOV",
+        name="Mumbai Movie",
+        category="Movies",
+        city="Mumbai",
+        media_type="movie",
+        is_featured=False,
+    )
+
+    res_city = client.get("/api/events?city=Delhi+NCR")
+    assert res_city.status_code == 200
+    assert {e["event_code"] for e in res_city.json()} == {"FLT-DEL-MOV", "FLT-DEL-EVT"}
+
+    res_media = client.get("/api/events", params={"media_type": "movie"})
+    assert res_media.status_code == 200
+    assert {e["event_code"] for e in res_media.json()} == {"FLT-DEL-MOV", "FLT-MUM-MOV"}
+
+    res_featured = client.get("/api/events", params={"featured": "true"})
+    assert res_featured.status_code == 200
+    assert [e["event_code"] for e in res_featured.json()] == ["FLT-DEL-MOV"]

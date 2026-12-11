@@ -546,3 +546,67 @@ def test_list_event_bookings_permissions_and_404(
         headers=admin_auth_headers,
     )
     assert not_found_res.status_code == 404
+
+
+def test_list_user_bookings_status_filter_and_newest_first_order(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/bookings filters by status and orders full history newest-first."""
+    event = _create_event(client, admin_auth_headers, seats_available=20)
+
+    b1 = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 1},
+        headers=user_auth_headers,
+    )
+    assert b1.status_code == 201
+    b1_id = b1.json()["id"]
+
+    b2 = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 1},
+        headers=user_auth_headers,
+    )
+    assert b2.status_code == 201
+    b2_id = b2.json()["id"]
+
+    b3 = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 1},
+        headers=user_auth_headers,
+    )
+    assert b3.status_code == 201
+    b3_id = b3.json()["id"]
+
+    cancel_res = client.post(
+        f"/api/bookings/{b2_id}/cancel",
+        headers=user_auth_headers,
+    )
+    assert cancel_res.status_code == 200
+
+    confirmed_res = client.get(
+        "/api/bookings",
+        params={"status": "confirmed"},
+        headers=user_auth_headers,
+    )
+    assert confirmed_res.status_code == 200
+    confirmed_items = confirmed_res.json()
+    assert {b["id"] for b in confirmed_items} == {b1_id, b3_id}
+    assert all(b["status"] == "confirmed" for b in confirmed_items)
+
+    cancelled_res = client.get(
+        "/api/bookings",
+        params={"status": "cancelled"},
+        headers=user_auth_headers,
+    )
+    assert cancelled_res.status_code == 200
+    cancelled_items = cancelled_res.json()
+    assert [b["id"] for b in cancelled_items] == [b2_id]
+    assert cancelled_items[0]["status"] == "cancelled"
+
+    all_res = client.get("/api/bookings", headers=user_auth_headers)
+    assert all_res.status_code == 200
+    all_items = all_res.json()
+    assert [b["id"] for b in all_items] == [b3_id, b2_id, b1_id]
