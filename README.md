@@ -74,6 +74,7 @@ flowchart LR
 
 ## Repository Structure
 
+
 ```text
 event-ticket-booking-kata/
 ├── .github/workflows/ci.yml   # Backend + Frontend CI pipeline
