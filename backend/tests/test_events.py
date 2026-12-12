@@ -1,9 +1,21 @@
+import concurrent.futures
+import threading
 import uuid
+from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core.security import create_access_token, hash_password
+from app.db.session import get_db
+from app.main import app
+from app.models.event import Event
+from app.models.user import User
+from tests.conftest import test_engine
 
 
 def _event_payload(**overrides: Any) -> dict[str, Any]:
@@ -828,3 +840,247 @@ def test_get_related_events_strict_category_filtering_and_city_ranking(
     sports_res = client.get(f"/api/events/{solo_sports['id']}/related")
     assert sports_res.status_code == 200
     assert sports_res.json() == []
+
+
+def test_search_events_filters_by_query_name_venue_category_date_and_price(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/events/search supports q/name, venue, category, date_from/date_to, and min_price/max_price."""
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRCH-JAZZ",
+        name="Midnight Jazz Gala",
+        venue="Blue Note Hall",
+        category="Music",
+        date_time="2027-06-15T19:00:00Z",
+        ticket_price="50.00",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRCH-TECH",
+        name="Python Summit",
+        venue="Convention Center",
+        category="Tech",
+        date_time="2027-07-20T10:00:00Z",
+        ticket_price="150.00",
+    )
+    _create_event(
+        client,
+        admin_auth_headers,
+        event_code="SRCH-ROCK",
+        name="Indie Rock Fest",
+        venue="Sunset Arena",
+        category="Music",
+        date_time="2027-08-10T20:00:00Z",
+        ticket_price="90.00",
+    )
+
+    # Filter by q (case-insensitive search across name/venue)
+    res_q = client.get("/api/events/search", params={"q": "jazz"})
+    assert res_q.status_code == 200
+    assert [e["event_code"] for e in res_q.json()] == ["SRCH-JAZZ"]
+
+    # Filter by name (case-insensitive)
+    res_name = client.get("/api/events/search", params={"name": "summit"})
+    assert res_name.status_code == 200
+    assert [e["event_code"] for e in res_name.json()] == ["SRCH-TECH"]
+
+    # Filter by venue (case-insensitive)
+    res_venue = client.get("/api/events/search", params={"venue": "sunset"})
+    assert res_venue.status_code == 200
+    assert [e["event_code"] for e in res_venue.json()] == ["SRCH-ROCK"]
+
+    # Filter by category (case-insensitive)
+    res_cat = client.get("/api/events/search", params={"category": "music"})
+    assert res_cat.status_code == 200
+    assert {e["event_code"] for e in res_cat.json()} == {"SRCH-JAZZ", "SRCH-ROCK"}
+
+    # Filter by date_from / date_to
+    res_date = client.get(
+        "/api/events/search",
+        params={
+            "date_from": "2027-07-01T00:00:00Z",
+            "date_to": "2027-07-31T23:59:59Z",
+        },
+    )
+    assert res_date.status_code == 200
+    assert [e["event_code"] for e in res_date.json()] == ["SRCH-TECH"]
+
+    # Filter by min_price / max_price
+    res_price = client.get(
+        "/api/events/search",
+        params={"min_price": "60.00", "max_price": "120.00"},
+    )
+    assert res_price.status_code == 200
+    assert [e["event_code"] for e in res_price.json()] == ["SRCH-ROCK"]
+
+    # Combined filters
+    res_combined = client.get(
+        "/api/events/search",
+        params={
+            "q": "arena",
+            "category": "Music",
+            "date_from": "2027-08-01T00:00:00Z",
+            "date_to": "2027-08-31T23:59:59Z",
+            "min_price": "80.00",
+            "max_price": "100.00",
+        },
+    )
+    assert res_combined.status_code == 200
+    assert [e["event_code"] for e in res_combined.json()] == ["SRCH-ROCK"]
+
+
+def test_add_seats_as_admin_returns_200(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events/{event_id}/add-seats by an admin increments seats_available and returns 200."""
+    created = _create_event(client, admin_auth_headers, seats_available=100)
+
+    response = client.post(
+        f"/api/events/{created['id']}/add-seats",
+        json={"seats": 50},
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["seats_available"] == 150
+
+    refreshed = client.get(f"/api/events/{created['id']}")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["seats_available"] == 150
+
+
+def test_add_seats_as_regular_user_returns_403(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events/{event_id}/add-seats by a non-admin user returns 403 Forbidden."""
+    created = _create_event(client, admin_auth_headers, seats_available=100)
+
+    response = client.post(
+        f"/api/events/{created['id']}/add-seats",
+        json={"seats": 50},
+        headers=user_auth_headers,
+    )
+    assert response.status_code == 403
+
+
+def test_add_seats_unauthenticated_returns_401(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events/{event_id}/add-seats without authentication returns 401 Unauthorized."""
+    created = _create_event(client, admin_auth_headers, seats_available=100)
+
+    response = client.post(
+        f"/api/events/{created['id']}/add-seats",
+        json={"seats": 50},
+    )
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("invalid_seats", [0, -10])
+def test_add_seats_invalid_count_returns_422(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+    invalid_seats: int,
+) -> None:
+    """POST /api/events/{event_id}/add-seats rejects seats <= 0 with 422."""
+    created = _create_event(client, admin_auth_headers, seats_available=100)
+
+    response = client.post(
+        f"/api/events/{created['id']}/add-seats",
+        json={"seats": invalid_seats},
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_add_seats_nonexistent_event_returns_404(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+) -> None:
+    """POST /api/events/{event_id}/add-seats for an unknown event UUID returns 404."""
+    response = client.post(
+        f"/api/events/{uuid.uuid4()}/add-seats",
+        json={"seats": 50},
+        headers=admin_auth_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_add_seats_concurrent_atomic_increment() -> None:
+    """5 parallel add-seats calls of +10 on a 20-seat event atomically reach 70 seats."""
+    admin_id = uuid.uuid4()
+    event_id = uuid.uuid4()
+    unique_code = f"ADDSEATS-{uuid.uuid4().hex[:8].upper()}"
+
+    with Session(bind=test_engine) as setup_session:
+        admin = User(
+            id=admin_id,
+            email=f"admin.seats.{uuid.uuid4().hex[:8]}@example.com",
+            full_name="Seats Admin",
+            password_hash=hash_password("StrongPass123!"),
+            role="admin",
+        )
+        event = Event(
+            id=event_id,
+            event_code=unique_code,
+            name="Atomic Seats Show",
+            venue="Main Arena",
+            category="Music",
+            date_time=datetime.now(UTC) + timedelta(days=30),
+            ticket_price=Decimal("50.00"),
+            seats_available=20,
+        )
+        setup_session.add_all([admin, event])
+        setup_session.commit()
+
+    token = create_access_token(subject=str(admin_id), role="admin")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    def override_get_db() -> Generator[Session]:
+        session = Session(bind=test_engine)
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    barrier = threading.Barrier(5)
+
+    def add_ten_seats() -> int:
+        barrier.wait(timeout=10)
+        with TestClient(app) as thread_client:
+            resp = thread_client.post(
+                f"/api/events/{event_id}/add-seats",
+                json={"seats": 10},
+                headers=headers,
+            )
+            return resp.status_code
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+            futures = [executor.submit(add_ten_seats) for _ in range(5)]
+            status_codes = [future.result(timeout=15) for future in futures]
+
+        assert status_codes == [200, 200, 200, 200, 200]
+
+        with Session(bind=test_engine) as verify_session:
+            refreshed_event = verify_session.get(Event, event_id)
+            assert refreshed_event is not None
+            assert refreshed_event.seats_available == 70
+    finally:
+        app.dependency_overrides.clear()
+        with Session(bind=test_engine) as cleanup_session:
+            cleanup_event = cleanup_session.get(Event, event_id)
+            if cleanup_event is not None:
+                cleanup_session.delete(cleanup_event)
+            cleanup_admin = cleanup_session.get(User, admin_id)
+            if cleanup_admin is not None:
+                cleanup_session.delete(cleanup_admin)
+            cleanup_session.commit()

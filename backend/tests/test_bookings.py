@@ -639,3 +639,49 @@ def test_create_booking_external_event_returns_400(
     bookings_res = client.get("/api/bookings", headers=user_auth_headers)
     assert bookings_res.status_code == 200
     assert bookings_res.json() == []
+
+
+def test_get_my_bookings_returns_only_callers_bookings(
+    client: TestClient,
+    db_session: Session,
+    admin_auth_headers: dict[str, str],
+    user_auth_headers: dict[str, str],
+) -> None:
+    """GET /api/bookings/me returns only the authenticated caller's bookings."""
+    other_user_headers = _create_auth_headers(
+        db_session,
+        email="other.me.tester@example.com",
+        full_name="Other Me Tester",
+        role="user",
+    )
+    event = _create_event(client, admin_auth_headers, seats_available=20)
+
+    caller_booking = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 2},
+        headers=user_auth_headers,
+    )
+    assert caller_booking.status_code == 201
+    caller_booking_id = caller_booking.json()["id"]
+
+    other_booking = client.post(
+        f"/api/events/{event['id']}/book",
+        json={"tickets": 3},
+        headers=other_user_headers,
+    )
+    assert other_booking.status_code == 201
+    other_booking_id = other_booking.json()["id"]
+
+    response = client.get("/api/bookings/me", headers=user_auth_headers)
+    assert response.status_code == 200
+    items = response.json()
+    returned_ids = [item["id"] for item in items]
+    assert caller_booking_id in returned_ids
+    assert other_booking_id not in returned_ids
+    assert returned_ids == [caller_booking_id]
+
+
+def test_get_my_bookings_unauthenticated_returns_401(client: TestClient) -> None:
+    """GET /api/bookings/me without authentication returns 401 Unauthorized."""
+    response = client.get("/api/bookings/me")
+    assert response.status_code == 401
