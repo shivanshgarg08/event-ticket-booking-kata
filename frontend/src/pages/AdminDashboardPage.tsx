@@ -89,6 +89,11 @@ export function AdminDashboardPage() {
   const [deletingEvent, setDeletingEvent] = useState<Event | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const [addSeatsEvent, setAddSeatsEvent] = useState<Event | null>(null);
+  const [seatsToAdd, setSeatsToAdd] = useState<string>("10");
+  const [isAddingSeats, setIsAddingSeats] = useState(false);
+  const [addSeatsError, setAddSeatsError] = useState<string | null>(null);
+
   const [bookingsEvent, setBookingsEvent] = useState<Event | null>(null);
   const [eventBookings, setEventBookings] = useState<AdminEventBooking[]>([]);
   const [isBookingsLoading, setIsBookingsLoading] = useState(false);
@@ -191,6 +196,42 @@ export function AdminDashboardPage() {
       setEvents((prev) => [created, ...prev]);
     }
     closeFormModal();
+  };
+
+  const openAddSeatsModal = (event: Event) => {
+    setAddSeatsEvent(event);
+    setSeatsToAdd("10");
+    setAddSeatsError(null);
+  };
+
+  const closeAddSeatsModal = () => {
+    setAddSeatsEvent(null);
+    setAddSeatsError(null);
+  };
+
+  const handleAddSeatsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addSeatsEvent) return;
+    const parsedSeats = Number.parseInt(seatsToAdd, 10);
+    if (!Number.isInteger(parsedSeats) || parsedSeats <= 0) {
+      setAddSeatsError("Please enter a positive whole number of seats.");
+      return;
+    }
+    setIsAddingSeats(true);
+    setAddSeatsError(null);
+    try {
+      const updated = await eventsApi.addSeats(addSeatsEvent.id, parsedSeats);
+      setEvents((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item))
+      );
+      closeAddSeatsModal();
+    } catch (err) {
+      setAddSeatsError(
+        err instanceof Error ? err.message : "Failed to add seats."
+      );
+    } finally {
+      setIsAddingSeats(false);
+    }
   };
 
   const handleSyncCatalog = async (source: "movies" | "events" | "india") => {
@@ -635,6 +676,14 @@ export function AdminDashboardPage() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => openAddSeatsModal(ev)}
+                            aria-label={`Add seats for ${ev.name}`}
+                            className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:bg-accent/20"
+                          >
+                            Add Seats
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openEditModal(ev)}
                             aria-label={`Edit ${ev.name}`}
                             className="rounded-lg border border-border-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:bg-surface-3"
@@ -852,6 +901,80 @@ export function AdminDashboardPage() {
                 {isDeleting ? "Deleting..." : "Confirm Delete"}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Seats Modal */}
+      {addSeatsEvent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-seats-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isAddingSeats) {
+              closeAddSeatsModal();
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-border-subtle bg-surface-1 p-6 shadow-2xl">
+            <h2
+              id="add-seats-modal-title"
+              className="text-lg font-semibold text-ink-primary"
+            >
+              Add Seats
+            </h2>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Increase available seat inventory for{" "}
+              <span className="font-semibold text-ink-primary">
+                {addSeatsEvent.name}
+              </span>{" "}
+              (currently {addSeatsEvent.seats_available} seats).
+            </p>
+            <form onSubmit={(e) => void handleAddSeatsSubmit(e)} className="mt-4 space-y-4">
+              <div>
+                <label
+                  htmlFor="add-seats-count"
+                  className="block text-xs font-medium uppercase tracking-wider text-ink-secondary"
+                >
+                  Seats to Add
+                </label>
+                <input
+                  id="add-seats-count"
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={seatsToAdd}
+                  onChange={(e) => setSeatsToAdd(e.target.value)}
+                  disabled={isAddingSeats}
+                  className="mt-1.5 w-full rounded-xl border border-border-strong bg-surface-2 px-3.5 py-2 text-sm text-ink-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                />
+              </div>
+              {addSeatsError && (
+                <p role="alert" className="text-xs font-medium text-status-danger">
+                  {addSeatsError}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={closeAddSeatsModal}
+                  disabled={isAddingSeats}
+                  className="rounded-xl border border-border-strong bg-surface-2 px-4 py-2 text-sm font-medium text-ink-primary hover:bg-surface-3 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAddingSeats}
+                  className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
+                >
+                  {isAddingSeats ? "Adding..." : "Add Seats"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

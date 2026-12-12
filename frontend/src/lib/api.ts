@@ -244,6 +244,8 @@ export const eventsApi = {
     apiClient.post<Event>("/api/events", payload),
   update: (eventId: string, payload: EventUpdateRequest) =>
     apiClient.put<Event>(`/api/events/${eventId}`, payload),
+  addSeats: (eventId: string, seats: number) =>
+    apiClient.post<Event>(`/api/events/${eventId}/add-seats`, { seats }),
   delete: (eventId: string) =>
     apiClient.delete<void>(`/api/events/${eventId}`),
   book: (eventId: string, tickets: number) =>

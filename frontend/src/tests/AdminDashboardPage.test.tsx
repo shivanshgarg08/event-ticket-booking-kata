@@ -14,6 +14,7 @@ vi.mock("../lib/api", async (importOriginal) => {
       list: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      addSeats: vi.fn(),
       delete: vi.fn(),
       getEventBookings: vi.fn(),
     },
@@ -498,5 +499,36 @@ describe("AdminDashboardPage", () => {
     const alertBanner = await screen.findByRole("alert");
     expect(alertBanner).toHaveTextContent(/503/i);
     expect(alertBanner).toHaveTextContent(/serpapi key is not configured/i);
+  });
+
+  it("opens Add Seats modal, calls eventsApi.addSeats, and updates seat inventory", async () => {
+    vi.mocked(apiModule.eventsApi.list).mockResolvedValue(SAMPLE_EVENTS);
+    vi.mocked(apiModule.eventsApi.addSeats).mockResolvedValueOnce({
+      ...SAMPLE_EVENTS[0],
+      seats_available: 150,
+    });
+
+    renderAdminDashboard();
+    await screen.findByText("Midnight Synthwave Live");
+    expect(screen.getByTestId("kpi-total-seats")).toHaveTextContent("128");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /add seats for midnight synthwave live/i })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/seats to add/i), {
+      target: { value: "30" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^add seats$/i }));
+
+    await waitFor(() => {
+      expect(apiModule.eventsApi.addSeats).toHaveBeenCalledWith("ev-1", 30);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("150 seats")).toBeInTheDocument();
+      expect(screen.getByTestId("kpi-total-seats")).toHaveTextContent("158");
+    });
   });
 });

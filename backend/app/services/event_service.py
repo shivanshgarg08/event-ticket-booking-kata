@@ -63,6 +63,8 @@ def list_events(
     db: Session,
     *,
     search: str | None = None,
+    name: str | None = None,
+    venue: str | None = None,
     category: str | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
@@ -82,6 +84,10 @@ def list_events(
     if search:
         pattern = f"%{search}%"
         stmt = stmt.where(or_(Event.name.ilike(pattern), Event.venue.ilike(pattern)))
+    if name:
+        stmt = stmt.where(Event.name.ilike(f"%{name}%"))
+    if venue:
+        stmt = stmt.where(Event.venue.ilike(f"%{venue}%"))
     if category:
         stmt = stmt.where(Event.category.ilike(category))
     if date_from is not None:
@@ -190,3 +196,17 @@ def delete_event(db: Session, event_id: uuid.UUID) -> None:
     event = get_event_by_id(db, event_id)
     db.delete(event)
     db.commit()
+
+
+def add_seats(db: Session, event_id: uuid.UUID, seats: int) -> Event:
+    """Atomically increment an event's available seats inside a row-locked transaction."""
+    event = db.scalar(select(Event).where(Event.id == event_id).with_for_update())
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Event not found",
+        )
+    event.seats_available += seats
+    db.commit()
+    db.refresh(event)
+    return event

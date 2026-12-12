@@ -24,6 +24,16 @@ def list_bookings(
     return booking_service.list_user_bookings(db, user_id=current_user.id, status=status)
 
 
+@router.get("/me", response_model=list[BookingResponse])
+def list_my_bookings(
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    status: Literal["confirmed", "cancelled"] | None = None,
+) -> list[Booking]:
+    """List bookings for the authenticated user (alias for GET /api/bookings)."""
+    return list_bookings(db=db, current_user=current_user, status=status)
+
+
 @router.get("/{booking_id}", response_model=BookingResponse)
 def get_booking(
     booking_id: uuid.UUID,

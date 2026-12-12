@@ -17,6 +17,7 @@ from app.schemas.booking import (
     BookingResponse,
 )
 from app.schemas.event import (
+    AddSeatsRequest,
     CityCountResponse,
     EventCreate,
     EventResponse,
@@ -81,6 +82,46 @@ def list_cities(
     return event_service.list_city_counts(db)
 
 
+@router.get("/search", response_model=list[EventResponse])
+def search_events(
+    db: Annotated[Session, Depends(get_db)],
+    q: str | None = None,
+    name: str | None = None,
+    venue: str | None = None,
+    category: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    min_price: Decimal | None = None,
+    max_price: Decimal | None = None,
+    city: str | None = None,
+    media_type: Literal["event", "movie"] | None = None,
+    featured: bool | None = None,
+    booking_mode: Literal["internal", "external"] | None = None,
+    sort_by: Literal["date_asc", "date_desc", "price_asc", "price_desc", "newest"] = "date_asc",
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[Event]:
+    """Search events by query, name, venue, category, date range, price range, and other filters."""
+    return event_service.list_events(
+        db,
+        search=q,
+        name=name,
+        venue=venue,
+        category=category,
+        date_from=date_from,
+        date_to=date_to,
+        min_price=min_price,
+        max_price=max_price,
+        city=city,
+        media_type=media_type,
+        featured=featured,
+        booking_mode=booking_mode,
+        sort_by=sort_by,
+        limit=limit,
+        offset=offset,
+    )
+
+
 @router.get("/{event_id}", response_model=EventResponse)
 def get_event(
     event_id: uuid.UUID,
@@ -119,6 +160,17 @@ def delete_event(
     """Delete an event (admin only)."""
     event_service.delete_event(db, event_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{event_id}/add-seats", response_model=EventResponse)
+def add_seats(
+    event_id: uuid.UUID,
+    payload: AddSeatsRequest,
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[User, Depends(require_admin)],
+) -> Event:
+    """Atomically increment an event's available seats (admin only)."""
+    return event_service.add_seats(db, event_id=event_id, seats=payload.seats)
 
 
 @router.post(

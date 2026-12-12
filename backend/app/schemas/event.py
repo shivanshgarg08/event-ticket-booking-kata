@@ -100,3 +100,9 @@ class CityCountResponse(BaseModel):
 
     city: str
     count: int
+
+
+class AddSeatsRequest(BaseModel):
+    """Payload for atomically incrementing an event's available seats."""
+
+    seats: int = Field(gt=0)
